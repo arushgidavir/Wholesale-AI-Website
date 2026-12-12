@@ -34,6 +34,13 @@ yarn-error.log*
 .env*
 !.env.local.example
 
+# Python / Scrapers
+scrapers/.sessions/
+scrapers/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
 # vercel
 .vercel
 

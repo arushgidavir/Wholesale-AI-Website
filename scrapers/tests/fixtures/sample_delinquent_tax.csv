@@ -1,0 +1,5 @@
+parcel_number,owner_name,property_address,delinquent_date,amount_due
+123-456-789,John Doe,101 Main St Austin TX 78701,2025-02-01,"$4,250.50"
+987-654-321,Jane Smith,202 Oak Ave Austin TX 78702,2025-03-15,1200.00
+123-456-789,John Doe,101 Main St Austin TX 78701,2025-02-01,"$4,250.50"
+,Missing Parcel,,2025-01-01,500.00
