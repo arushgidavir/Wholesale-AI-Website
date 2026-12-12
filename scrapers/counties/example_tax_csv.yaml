@@ -1,0 +1,14 @@
+name: Example County
+state: TX
+fips_code: "48000"
+platform: csv_download
+base_url: https://example.com/delinquent-tax.csv
+requires_login: false
+credential_env_prefix: ""
+data_types:
+  - tax_delinquent
+schedule: weekly
+active: false
+notes: >
+  Template county config for a public delinquent-tax CSV download.
+  Replace base_url with a real county CSV URL and set active: true to enable.
