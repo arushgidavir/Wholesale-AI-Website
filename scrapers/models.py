@@ -22,6 +22,7 @@ class CountyConfig:
     active: bool = True
     robots_override: bool = False
     notes: str = ""
+    parcels: dict[str, Any] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -40,6 +41,7 @@ class CountyConfig:
             active=bool(data.get("active", True)),
             robots_override=bool(data.get("robots_override", False)),
             notes=str(data.get("notes", "")),
+            parcels=dict(data.get("parcels", {}) or {}),
             raw=data,
         )
 

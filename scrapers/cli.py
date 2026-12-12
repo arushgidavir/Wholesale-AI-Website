@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 from scrapers.discover import discover_county, normalize_state, write_draft_yaml
+from scrapers.matching import generate_match_report, match_county
+from scrapers.parcels.importer import import_parcels_for_county
 from scrapers.pipeline import load_counties, run_county
 from scrapers.search import SearchProviderError
 
@@ -23,10 +25,100 @@ def cmd_list() -> int:
     if not counties:
         print("No county configs found in scrapers/counties/.")
         return 0
+
+
+def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = import_parcels_for_county(target, dry_run=dry_run)
+    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
+    return 0
+
+
+def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
+    if report:
+        rep = generate_match_report()
+        print(f"Total matches: {rep['total']}")
+        print(f"By method: {rep['by_method']}")
+        print(f"By status: {rep['by_status']}")
+        print("Lowest 20 confidence matches:")
+        for m in rep["lowest_20"]:
+            print(
+                f"  - id={m['id']} method={m['match_method']} "
+                f"conf={m['confidence']} status={m['status']}"
+            )
+        return 0
+
+    if not county_name:
+        print("Either --county or --report is required.", file=sys.stderr)
+        return 1
+
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = match_county(target, dry_run=dry_run)
+    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
+    return 0
     for c in counties:
         status = "active" if c.active else "inactive"
         types = ", ".join(c.data_types) or "none"
         print(f"- {c.name}, {c.state} [{c.platform}] ({status}) | types: {types}")
+    return 0
+
+
+def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = import_parcels_for_county(target, dry_run=dry_run)
+    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
+    return 0
+
+
+def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
+    if report:
+        rep = generate_match_report()
+        print(f"Total matches: {rep['total']}")
+        print(f"By method: {rep['by_method']}")
+        print(f"By status: {rep['by_status']}")
+        print("Lowest 20 confidence matches:")
+        for m in rep["lowest_20"]:
+            print(
+                f"  - id={m['id']} method={m['match_method']} "
+                f"conf={m['confidence']} status={m['status']}"
+            )
+        return 0
+
+    if not county_name:
+        print("Either --county or --report is required.", file=sys.stderr)
+        return 1
+
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = match_county(target, dry_run=dry_run)
+    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
     return 0
 
 
@@ -44,6 +136,51 @@ def cmd_run_county(county_name: str, *, dry_run: bool = False) -> int:
         f"{result.county}: status={result.status}, records={len(result.records)}"
         + (f", error={result.error}" if result.error else "")
     )
+    return 0
+
+
+def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = import_parcels_for_county(target, dry_run=dry_run)
+    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
+    return 0
+
+
+def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
+    if report:
+        rep = generate_match_report()
+        print(f"Total matches: {rep['total']}")
+        print(f"By method: {rep['by_method']}")
+        print(f"By status: {rep['by_status']}")
+        print("Lowest 20 confidence matches:")
+        for m in rep["lowest_20"]:
+            print(
+                f"  - id={m['id']} method={m['match_method']} "
+                f"conf={m['confidence']} status={m['status']}"
+            )
+        return 0
+
+    if not county_name:
+        print("Either --county or --report is required.", file=sys.stderr)
+        return 1
+
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = match_county(target, dry_run=dry_run)
+    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
     return 0 if result.status == "success" else 1
 
 
@@ -52,6 +189,51 @@ def cmd_run_all_active(*, dry_run: bool = False) -> int:
     if not counties:
         print("No active counties configured.")
         return 0
+
+
+def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = import_parcels_for_county(target, dry_run=dry_run)
+    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
+    return 0
+
+
+def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
+    if report:
+        rep = generate_match_report()
+        print(f"Total matches: {rep['total']}")
+        print(f"By method: {rep['by_method']}")
+        print(f"By status: {rep['by_status']}")
+        print("Lowest 20 confidence matches:")
+        for m in rep["lowest_20"]:
+            print(
+                f"  - id={m['id']} method={m['match_method']} "
+                f"conf={m['confidence']} status={m['status']}"
+            )
+        return 0
+
+    if not county_name:
+        print("Either --county or --report is required.", file=sys.stderr)
+        return 1
+
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = match_county(target, dry_run=dry_run)
+    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
+    return 0
     exit_code = 0
     for c in counties:
         result = run_county(c, dry_run=dry_run)
@@ -105,6 +287,51 @@ def cmd_discover(
         )
         return 0
 
+
+def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = import_parcels_for_county(target, dry_run=dry_run)
+    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
+    return 0
+
+
+def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
+    if report:
+        rep = generate_match_report()
+        print(f"Total matches: {rep['total']}")
+        print(f"By method: {rep['by_method']}")
+        print(f"By status: {rep['by_status']}")
+        print("Lowest 20 confidence matches:")
+        for m in rep["lowest_20"]:
+            print(
+                f"  - id={m['id']} method={m['match_method']} "
+                f"conf={m['confidence']} status={m['status']}"
+            )
+        return 0
+
+    if not county_name:
+        print("Either --county or --report is required.", file=sys.stderr)
+        return 1
+
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = match_county(target, dry_run=dry_run)
+    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
+    return 0
+
     print(
         f"Found {len(result.candidates)} official candidate(s). Draft saved to: {draft_path}"
     )
@@ -114,6 +341,51 @@ def cmd_discover(
             f"  - [{c.data_type}] {c.url} (platform={c.platform_guess}, "
             f"login={c.requires_login}, confidence={c.confidence}{flag_note})"
         )
+    return 0
+
+
+def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = import_parcels_for_county(target, dry_run=dry_run)
+    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
+    return 0
+
+
+def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
+    if report:
+        rep = generate_match_report()
+        print(f"Total matches: {rep['total']}")
+        print(f"By method: {rep['by_method']}")
+        print(f"By status: {rep['by_status']}")
+        print("Lowest 20 confidence matches:")
+        for m in rep["lowest_20"]:
+            print(
+                f"  - id={m['id']} method={m['match_method']} "
+                f"conf={m['confidence']} status={m['status']}"
+            )
+        return 0
+
+    if not county_name:
+        print("Either --county or --report is required.", file=sys.stderr)
+        return 1
+
+    counties = load_counties()
+    target = next(
+        (c for c in counties if c.name.lower() == county_name.strip().lower()),
+        None,
+    )
+    if target is None:
+        print(f"County not found: {county_name}", file=sys.stderr)
+        return 1
+    count = match_county(target, dry_run=dry_run)
+    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
     return 0
 
 
@@ -157,6 +429,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Bypass the 7-day search cache and re-query the search API",
     )
 
+    parcels_parser = sub.add_parser("parcels", help="Parcel/owner data commands")
+    parcels_sub = parcels_parser.add_subparsers(dest="parcels_command", required=True)
+    parcels_import = parcels_sub.add_parser("import", help="Import county parcels")
+    parcels_import.add_argument("--county", required=True, help="County name")
+    parcels_import.add_argument("--dry-run", action="store_true", help="Skip DB upsert")
+
+    match_parser = sub.add_parser("match", help="Match distress records to parcels")
+    match_group = match_parser.add_mutually_exclusive_group(required=True)
+    match_group.add_argument("--county", help="County name to match")
+    match_group.add_argument("--report", action="store_true", help="Print match report")
+    match_parser.add_argument("--dry-run", action="store_true", help="Skip DB upsert")
+
     args = parser.parse_args(argv)
     _configure_logging(args.verbose)
 
@@ -169,6 +453,10 @@ def main(argv: list[str] | None = None) -> int:
             urls_file=args.urls_file,
             refresh=args.refresh,
         )
+    if args.command == "parcels" and args.parcels_command == "import":
+        return cmd_parcels_import(args.county, dry_run=args.dry_run)
+    if args.command == "match":
+        return cmd_match(args.county, report=args.report, dry_run=args.dry_run)
     if args.command == "run":
         if args.all_active:
             return cmd_run_all_active(dry_run=args.dry_run)

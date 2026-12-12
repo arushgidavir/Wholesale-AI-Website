@@ -42,6 +42,31 @@ python -m scrapers run --all-active
 
 # Dry run (fetch/parse/normalize/dedupe without writing to Supabase)
 python -m scrapers run --county "Example County" --dry-run
+
+# Import county parcel/owner data
+python -m scrapers parcels import --county "Example County"
+
+# Match distress records to parcels and view report
+python -m scrapers match --county "Example County"
+python -m scrapers match --report
+```
+
+## Adding a County's Parcel Source
+
+Add a `parcels` section to the county's YAML in `scrapers/counties/<county>.yaml`:
+
+```yaml
+parcels:
+  source_type: csv # csv | socrata | arcgis_rest | geojson (stub)
+  url: https://example.gov/parcels.csv
+  field_map:
+    parcel_number: APN
+    situs_address: SITUS_ADDR
+    city: SITUS_CITY
+    zip: SITUS_ZIP
+    owner_name: OWNER_NAME
+    mailing_address: MAIL_ADDR
+    assessed_value: TOTAL_VAL
 ```
 
 ## Adding a New County

@@ -31,4 +31,5 @@ Web platform for a real estate wholesaling business. It will eventually find dis
 - **Scraper Framework (`/scrapers`)**: Foundation complete.
   - Config-driven county YAML loader (`scrapers/counties/`), `BaseScraper`, platform registry, `csv_download` scraper, and stubs (`tyler_odyssey`, `pdf_list`, `custom`).
   - Pipeline (`fetch -> parse -> normalize -> dedupe -> upsert`) and Supabase migration for `distress_records` and `scrape_runs`.
-  - CLI (`list`, `discover` via Brave Search API or `--urls`, `run --county`, `run --all-active`) and unit tests.
+  - CLI (`list`, `discover` via Brave Search API or `--urls`, `run --county`, `run --all-active`, `parcels import`, `match`) and unit tests.
+  - Parcel/owner import adapters, address/owner normalization, and `rapidfuzz` matching engine (`parcels` and `record_matches` tables).
