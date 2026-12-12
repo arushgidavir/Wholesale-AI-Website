@@ -90,7 +90,7 @@ def test_normalize_state() -> None:
     assert normalize_state("  Texas ") == "TX"
 
 
-def test_discover_with_fake_provider_filters_official_domains() -> None:
+def test_discover_with_fake_provider_filters_official_domains(tmp_path: Path) -> None:
     fake = _FakeSearchProvider(
         [
             "https://tax.riverside.gov/delinquent.csv",
@@ -104,14 +104,35 @@ def test_discover_with_fake_provider_filters_official_domains() -> None:
         data_type="tax_delinquent",
     )
     with patch("scrapers.discover.inspect_url", return_value=fake_candidate) as mock_inspect:
-        candidates = discover_county("Riverside", "California", provider=fake)
+        result = discover_county(
+            "Riverside", "California", provider=fake, cache_dir=tmp_path
+        )
 
     assert len(fake.queries) == 4
+    assert result.queries_used == 4
     assert all("CA" in q for q in fake.queries)
-    assert len(candidates) == 1
+    assert len(result.candidates) == 1
+    assert any(
+        item["url"] == "https://spam-leads.com/riverside"
+        for item in result.needs_manual_review
+    )
     mock_inspect.assert_called_once_with(
         "https://tax.riverside.gov/delinquent.csv", data_type="tax_delinquent"
     )
+
+    # Second run without --refresh should hit cache (0 new queries)
+    with patch("scrapers.discover.inspect_url", return_value=fake_candidate):
+        cached_result = discover_county(
+            "Riverside", "California", provider=fake, cache_dir=tmp_path
+        )
+    assert cached_result.queries_used == 0
+
+    # With refresh=True, should re-query
+    with patch("scrapers.discover.inspect_url", return_value=fake_candidate):
+        refreshed_result = discover_county(
+            "Riverside", "California", provider=fake, cache_dir=tmp_path, refresh=True
+        )
+    assert refreshed_result.queries_used == 4
 
 
 def test_discover_seed_urls_mode() -> None:
@@ -122,7 +143,7 @@ def test_discover_seed_urls_mode() -> None:
         data_type="custom",
     )
     with patch("scrapers.discover.inspect_url", return_value=fake_candidate) as mock_inspect:
-        candidates = discover_county(
+        result = discover_county(
             "Riverside",
             "CA",
             seed_urls=[
@@ -132,7 +153,8 @@ def test_discover_seed_urls_mode() -> None:
             ],
         )
 
-    assert len(candidates) == 1
+    assert len(result.candidates) == 1
+    assert result.queries_used == 0
     mock_inspect.assert_called_once_with(
         "https://odyssey.riverside.courts.ca.gov/Portal", data_type="custom"
     )

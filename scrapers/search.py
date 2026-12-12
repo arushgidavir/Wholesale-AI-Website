@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -9,6 +12,8 @@ import httpx
 from scrapers.http_utils import DEFAULT_USER_AGENT
 
 SCRAPERS_ENV_PATH = Path(__file__).resolve().parent / ".env"
+CACHE_DIR = Path(__file__).resolve().parent / ".cache"
+CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 class SearchProviderError(Exception):
@@ -28,6 +33,37 @@ def load_scrapers_env(env_path: Path = SCRAPERS_ENV_PATH) -> None:
         value = value.strip().strip('"').strip("'")
         if key and key not in os.environ:
             os.environ[key] = value
+
+
+def _cache_path(query: str, cache_dir: Path = CACHE_DIR) -> Path:
+    digest = hashlib.sha256(query.encode("utf-8")).hexdigest()[:24]
+    return cache_dir / f"{digest}.json"
+
+
+def read_cached_search(
+    query: str, *, cache_dir: Path = CACHE_DIR, ttl_seconds: int = CACHE_TTL_SECONDS
+) -> list[str] | None:
+    path = _cache_path(query, cache_dir)
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if time.time() - float(payload.get("cached_at", 0)) > ttl_seconds:
+            return None
+        return list(payload.get("urls", []))
+    except Exception:
+        return None
+
+
+def write_cached_search(
+    query: str, urls: list[str], *, cache_dir: Path = CACHE_DIR
+) -> None:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    path = _cache_path(query, cache_dir)
+    path.write_text(
+        json.dumps({"cached_at": time.time(), "urls": urls}),
+        encoding="utf-8",
+    )
 
 
 class SearchProvider(ABC):
@@ -53,23 +89,34 @@ class BraveSearchProvider(SearchProvider):
             )
 
     def search(self, query: str, max_results: int = 8) -> list[str]:
-        try:
-            resp = httpx.get(
-                self.ENDPOINT,
-                params={"q": query, "count": max_results},
-                headers={
-                    "Accept": "application/json",
-                    "X-Subscription-Token": self.api_key,
-                    "User-Agent": DEFAULT_USER_AGENT,
-                },
-                timeout=15.0,
-            )
-        except httpx.HTTPError as exc:
-            raise SearchProviderError(f"Brave Search request failed: {exc}") from exc
+        headers = {
+            "Accept": "application/json",
+            "X-Subscription-Token": self.api_key,
+            "User-Agent": DEFAULT_USER_AGENT,
+        }
+        resp: httpx.Response | None = None
+        for attempt in range(2):
+            try:
+                resp = httpx.get(
+                    self.ENDPOINT,
+                    params={"q": query, "count": max_results},
+                    headers=headers,
+                    timeout=15.0,
+                )
+            except httpx.HTTPError as exc:
+                raise SearchProviderError(
+                    f"Brave Search request failed: {type(exc).__name__}"
+                ) from None
 
+            if resp.status_code == 429 and attempt == 0:
+                time.sleep(2.0)
+                continue
+            break
+
+        assert resp is not None
         if resp.status_code == 429:
             raise SearchProviderError(
-                "Brave Search API rate limit exceeded (HTTP 429). Wait and retry later."
+                "Brave Search API rate limit / quota exceeded (HTTP 429). Stopping."
             )
         if resp.status_code in (401, 403):
             raise SearchProviderError(

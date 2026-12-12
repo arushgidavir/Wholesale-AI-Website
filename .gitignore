@@ -36,6 +36,7 @@ yarn-error.log*
 
 # Python / Scrapers
 scrapers/.sessions/
+scrapers/.cache/
 scrapers/.venv/
 __pycache__/
 *.pyc

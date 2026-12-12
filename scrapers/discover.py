@@ -12,7 +12,15 @@ import httpx
 import yaml
 
 from scrapers.http_utils import DEFAULT_USER_AGENT, check_robots_txt
-from scrapers.search import BraveSearchProvider, SearchProvider
+from scrapers.search import (
+    CACHE_DIR,
+    BraveSearchProvider,
+    SearchProvider,
+    read_cached_search,
+    write_cached_search,
+)
+
+MAX_QUERIES_PER_DATA_TYPE = 2
 
 logger = logging.getLogger(__name__)
 
@@ -279,17 +287,28 @@ def inspect_url(url: str, *, data_type: str) -> DiscoveryCandidate | None:
         return None
 
 
+@dataclass
+class DiscoveryResult:
+    candidates: list[DiscoveryCandidate] = field(default_factory=list)
+    needs_manual_review: list[dict[str, str]] = field(default_factory=list)
+    queries_used: int = 0
+
+
 def discover_county(
     county: str,
     state: str,
     *,
     provider: SearchProvider | None = None,
     seed_urls: list[str] | None = None,
-) -> list[DiscoveryCandidate]:
+    refresh: bool = False,
+    cache_dir: Path = CACHE_DIR,
+) -> DiscoveryResult:
     """Search for official county sources (or inspect seed_urls) across distressed-property types."""
     state_abbr = normalize_state(state)
     seen_urls: set[str] = set()
     candidates: list[DiscoveryCandidate] = []
+    manual_review: list[dict[str, str]] = []
+    queries_used = 0
 
     if seed_urls is not None:
         for raw_url in seed_urls:
@@ -300,21 +319,42 @@ def discover_county(
             candidate = inspect_url(url, data_type="custom")
             if candidate is not None:
                 candidates.append(candidate)
-        return candidates
+        return DiscoveryResult(candidates=candidates, queries_used=0)
 
     active_provider = provider or BraveSearchProvider()
+    per_type_counts: dict[str, int] = {}
+
     for data_type, template in SEARCH_QUERIES:
+        if per_type_counts.get(data_type, 0) >= MAX_QUERIES_PER_DATA_TYPE:
+            continue
         query = template.format(county=county, state=state_abbr)
-        raw_urls = active_provider.search(query)
+        per_type_counts[data_type] = per_type_counts.get(data_type, 0) + 1
+
+        cached = None if refresh else read_cached_search(query, cache_dir=cache_dir)
+        if cached is not None:
+            raw_urls = cached
+        else:
+            raw_urls = active_provider.search(query)
+            queries_used += 1
+            write_cached_search(query, raw_urls, cache_dir=cache_dir)
+
         for url in raw_urls:
-            if url in seen_urls or not is_official_domain(url):
+            if url in seen_urls:
                 continue
             seen_urls.add(url)
+            if not is_official_domain(url):
+                if len(manual_review) < 5:
+                    manual_review.append({"data_type": data_type, "url": url})
+                continue
             candidate = inspect_url(url, data_type=data_type)
             if candidate is not None:
                 candidates.append(candidate)
 
-    return candidates
+    return DiscoveryResult(
+        candidates=candidates,
+        needs_manual_review=manual_review,
+        queries_used=queries_used,
+    )
 
 
 def write_draft_yaml(
@@ -322,6 +362,7 @@ def write_draft_yaml(
     state: str,
     candidates: list[DiscoveryCandidate],
     *,
+    needs_manual_review: list[dict[str, str]] | None = None,
     drafts_dir: Path = DRAFTS_DIR,
 ) -> Path:
     """Write a draft county YAML with active: false and TODOs for manual review."""
@@ -357,6 +398,7 @@ def write_draft_yaml(
         "active": False,
         "notes": notes,
         "discovered_candidates": [c.to_dict() for c in candidates],
+        "needs_manual_review": needs_manual_review or [],
     }
 
     header = (

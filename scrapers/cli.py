@@ -64,7 +64,13 @@ def cmd_run_all_active(*, dry_run: bool = False) -> int:
     return exit_code
 
 
-def cmd_discover(county_name: str, state: str, *, urls_file: str | None = None) -> int:
+def cmd_discover(
+    county_name: str,
+    state: str,
+    *,
+    urls_file: str | None = None,
+    refresh: bool = False,
+) -> int:
     try:
         state_abbr = normalize_state(state)
         seed_urls: list[str] | None = None
@@ -78,21 +84,31 @@ def cmd_discover(county_name: str, state: str, *, urls_file: str | None = None) 
         else:
             print(f"Discovering official sources for {county_name}, {state_abbr}...")
 
-        candidates = discover_county(county_name, state_abbr, seed_urls=seed_urls)
+        result = discover_county(
+            county_name, state_abbr, seed_urls=seed_urls, refresh=refresh
+        )
     except (SearchProviderError, ValueError) as exc:
         print(f"Discovery failed: {exc}", file=sys.stderr)
         return 1
 
-    draft_path = write_draft_yaml(county_name, state_abbr, candidates)
-    if not candidates:
+    draft_path = write_draft_yaml(
+        county_name,
+        state_abbr,
+        result.candidates,
+        needs_manual_review=result.needs_manual_review,
+    )
+    print(f"Search queries used: {result.queries_used}")
+    if not result.candidates:
         print(
             f"Found 0 official candidates for {county_name}, {state_abbr}. "
             f"Draft with TODO placeholders saved to: {draft_path}"
         )
         return 0
 
-    print(f"Found {len(candidates)} official candidate(s). Draft saved to: {draft_path}")
-    for c in candidates:
+    print(
+        f"Found {len(result.candidates)} official candidate(s). Draft saved to: {draft_path}"
+    )
+    for c in result.candidates:
         flag_note = f" | FLAGS: {', '.join(c.flags)}" if c.flags else ""
         print(
             f"  - [{c.data_type}] {c.url} (platform={c.platform_guess}, "
@@ -135,6 +151,11 @@ def main(argv: list[str] | None = None) -> int:
         dest="urls_file",
         help="Optional path to a file of seed URLs (one per line) to skip search",
     )
+    discover_parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Bypass the 7-day search cache and re-query the search API",
+    )
 
     args = parser.parse_args(argv)
     _configure_logging(args.verbose)
@@ -142,7 +163,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list":
         return cmd_list()
     if args.command == "discover":
-        return cmd_discover(args.county, args.state, urls_file=args.urls_file)
+        return cmd_discover(
+            args.county,
+            args.state,
+            urls_file=args.urls_file,
+            refresh=args.refresh,
+        )
     if args.command == "run":
         if args.all_active:
             return cmd_run_all_active(dry_run=args.dry_run)
