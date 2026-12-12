@@ -3,9 +3,11 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from pathlib import Path
 
-from scrapers.discover import discover_county, write_draft_yaml
+from scrapers.discover import discover_county, normalize_state, write_draft_yaml
 from scrapers.pipeline import load_counties, run_county
+from scrapers.search import SearchProviderError
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -62,10 +64,33 @@ def cmd_run_all_active(*, dry_run: bool = False) -> int:
     return exit_code
 
 
-def cmd_discover(county_name: str, state: str) -> int:
-    print(f"Discovering official sources for {county_name}, {state.upper()}...")
-    candidates = discover_county(county_name, state)
-    draft_path = write_draft_yaml(county_name, state, candidates)
+def cmd_discover(county_name: str, state: str, *, urls_file: str | None = None) -> int:
+    try:
+        state_abbr = normalize_state(state)
+        seed_urls: list[str] | None = None
+        if urls_file:
+            path = Path(urls_file)
+            if not path.exists():
+                print(f"URLs file not found: {urls_file}", file=sys.stderr)
+                return 1
+            seed_urls = path.read_text(encoding="utf-8").splitlines()
+            print(f"Inspecting {len(seed_urls)} seed URL(s) for {county_name}, {state_abbr}...")
+        else:
+            print(f"Discovering official sources for {county_name}, {state_abbr}...")
+
+        candidates = discover_county(county_name, state_abbr, seed_urls=seed_urls)
+    except (SearchProviderError, ValueError) as exc:
+        print(f"Discovery failed: {exc}", file=sys.stderr)
+        return 1
+
+    draft_path = write_draft_yaml(county_name, state_abbr, candidates)
+    if not candidates:
+        print(
+            f"Found 0 official candidates for {county_name}, {state_abbr}. "
+            f"Draft with TODO placeholders saved to: {draft_path}"
+        )
+        return 0
+
     print(f"Found {len(candidates)} official candidate(s). Draft saved to: {draft_path}")
     for c in candidates:
         flag_note = f" | FLAGS: {', '.join(c.flags)}" if c.flags else ""
@@ -102,7 +127,14 @@ def main(argv: list[str] | None = None) -> int:
         "discover", help="Discover official county sources and generate a draft YAML"
     )
     discover_parser.add_argument("--county", required=True, help="County name")
-    discover_parser.add_argument("--state", required=True, help="2-letter state code")
+    discover_parser.add_argument(
+        "--state", required=True, help="State name or 2-letter abbreviation"
+    )
+    discover_parser.add_argument(
+        "--urls",
+        dest="urls_file",
+        help="Optional path to a file of seed URLs (one per line) to skip search",
+    )
 
     args = parser.parse_args(argv)
     _configure_logging(args.verbose)
@@ -110,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list":
         return cmd_list()
     if args.command == "discover":
-        return cmd_discover(args.county, args.state)
+        return cmd_discover(args.county, args.state, urls_file=args.urls_file)
     if args.command == "run":
         if args.all_active:
             return cmd_run_all_active(dry_run=args.dry_run)

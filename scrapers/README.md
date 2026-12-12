@@ -17,6 +17,7 @@ Set these server-side only (never in the Next.js browser app, never committed):
 
 - `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`)
 - `SUPABASE_SERVICE_ROLE_KEY` — required for upserting `distress_records` and logging `scrape_runs`
+- `SEARCH_API_KEY` — Brave Search API key (set in `scrapers/.env` or environment) for `python -m scrapers discover`
 - For counties with `requires_login: true`, set `<credential_env_prefix>_USERNAME` and `<credential_env_prefix>_PASSWORD`
 
 ## CLI Usage
@@ -28,7 +29,10 @@ Run from the repository root:
 python -m scrapers list
 
 # Discover official sources for a county and generate a draft YAML (active: false)
-python -m scrapers discover --county "Travis" --state TX
+python -m scrapers discover --county "Riverside" --state CA
+
+# Or skip search and inspect a manual list of seed URLs (one per line)
+python -m scrapers discover --county "Riverside" --state CA --urls urls.txt
 
 # Run a single county
 python -m scrapers run --county "Example County"
