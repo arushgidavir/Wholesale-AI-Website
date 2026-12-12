@@ -96,3 +96,6 @@ class ScrapeResult:
     records: list[DistressRecord] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
+    source_file: str | None = None
+    file_hash: str | None = None
+    skipped_count: int = 0

@@ -8,7 +8,8 @@ from pathlib import Path
 from scrapers.discover import discover_county, normalize_state, write_draft_yaml
 from scrapers.matching import generate_match_report, match_county
 from scrapers.parcels.importer import import_parcels_for_county
-from scrapers.pipeline import load_counties, run_county
+from scrapers.pipeline import COUNTIES_DIR, load_counties, run_county
+from scrapers.platforms.local_csv import mask_owner_name
 from scrapers.search import SearchProviderError
 
 
@@ -36,7 +37,11 @@ def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
-    count = import_parcels_for_county(target, dry_run=dry_run)
+    count = import_parcels_for_county(
+        target,
+        dry_run=dry_run,
+        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
+    )
     print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
     return 0
 
@@ -86,7 +91,11 @@ def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
-    count = import_parcels_for_county(target, dry_run=dry_run)
+    count = import_parcels_for_county(
+        target,
+        dry_run=dry_run,
+        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
+    )
     print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
     return 0
 
@@ -122,21 +131,38 @@ def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = 
     return 0
 
 
-def cmd_run_county(county_name: str, *, dry_run: bool = False) -> int:
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
+def _find_county(county_name: str):
+    key = county_name.strip().lower()
+    for path in sorted(COUNTIES_DIR.glob("*.yaml")):
+        from scrapers.models import CountyConfig
+
+        cfg = CountyConfig.from_yaml(path)
+        if cfg.name.lower() == key or path.stem.lower() == key:
+            return cfg
+    return None
+
+
+def cmd_run_county(
+    county_name: str, *, dry_run: bool = False, force: bool = False
+) -> int:
+    target = _find_county(county_name)
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
-    result = run_county(target, dry_run=dry_run)
+    result = run_county(target, dry_run=dry_run, force=force)
     print(
-        f"{result.county}: status={result.status}, records={len(result.records)}"
+        f"{result.county}: status={result.status}, records={len(result.records)}, "
+        f"skipped={result.skipped_count}"
         + (f", error={result.error}" if result.error else "")
     )
-    return 0
+    if dry_run and result.records:
+        print("Sample records (owner names masked):")
+        for rec in result.records[:3]:
+            print(
+                f"  - pin={rec.case_or_parcel_number} | owner={mask_owner_name(rec.owner_name)} "
+                f"| amount={rec.amount} | status={rec.status} | filing_date={rec.filing_date}"
+            )
+    return 0 if result.status == "success" else 1
 
 
 def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
@@ -148,7 +174,11 @@ def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
-    count = import_parcels_for_county(target, dry_run=dry_run)
+    count = import_parcels_for_county(
+        target,
+        dry_run=dry_run,
+        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
+    )
     print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
     return 0
 
@@ -200,7 +230,11 @@ def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
-    count = import_parcels_for_county(target, dry_run=dry_run)
+    count = import_parcels_for_county(
+        target,
+        dry_run=dry_run,
+        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
+    )
     print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
     return 0
 
@@ -297,7 +331,11 @@ def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
-    count = import_parcels_for_county(target, dry_run=dry_run)
+    count = import_parcels_for_county(
+        target,
+        dry_run=dry_run,
+        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
+    )
     print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
     return 0
 
@@ -353,7 +391,11 @@ def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
-    count = import_parcels_for_county(target, dry_run=dry_run)
+    count = import_parcels_for_county(
+        target,
+        dry_run=dry_run,
+        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
+    )
     print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
     return 0
 
@@ -410,6 +452,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run fetch/parse/normalize/dedupe without writing to Supabase",
     )
+    run_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Re-import even if the source file hash matches a previous run",
+    )
 
     discover_parser = sub.add_parser(
         "discover", help="Discover official county sources and generate a draft YAML"
@@ -459,6 +506,6 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_match(args.county, report=args.report, dry_run=args.dry_run)
     if args.command == "run":
         if args.all_active:
-            return cmd_run_all_active(dry_run=args.dry_run)
-        return cmd_run_county(args.county, dry_run=args.dry_run)
+            return cmd_run_all_active(dry_run=args.dry_run, force=args.force)
+        return cmd_run_county(args.county, dry_run=args.dry_run, force=args.force)
     return 1

@@ -43,6 +43,9 @@ python -m scrapers run --all-active
 # Dry run (fetch/parse/normalize/dedupe without writing to Supabase)
 python -m scrapers run --county "Example County" --dry-run
 
+# Force re-import even if file hash matches a previous run
+python -m scrapers run --county riverside_ca --force
+
 # Import county parcel/owner data
 python -m scrapers parcels import --county "Example County"
 

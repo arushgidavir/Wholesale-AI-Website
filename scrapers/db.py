@@ -28,7 +28,12 @@ def upsert_distress_records(records: list[DistressRecord]) -> int:
     if not records:
         return 0
     client = get_supabase_client()
-    rows: list[dict[str, Any]] = [r.to_db_row() for r in records]
+    rows: list[dict[str, Any]] = []
+    for r in records:
+        row = r.to_db_row()
+        row["last_seen_at"] = r.scraped_at
+        row["is_active"] = True
+        rows.append(row)
     response = (
         client.table("distress_records")
         .upsert(
@@ -38,6 +43,46 @@ def upsert_distress_records(records: list[DistressRecord]) -> int:
         .execute()
     )
     return len(response.data or [])
+
+
+def deactivate_missing_records(
+    *, source_county: str, record_type: str, active_parcels: set[str]
+) -> int:
+    """Mark records for (source_county, record_type) not in active_parcels as is_active=False."""
+    client = get_supabase_client()
+    resp = (
+        client.table("distress_records")
+        .select("id,case_or_parcel_number")
+        .eq("source_county", source_county)
+        .eq("record_type", record_type)
+        .eq("is_active", True)
+        .execute()
+    )
+    to_deactivate = [
+        r["id"]
+        for r in (resp.data or [])
+        if r["case_or_parcel_number"] not in active_parcels
+    ]
+    if to_deactivate:
+        client.table("distress_records").update({"is_active": False}).in_(
+            "id", to_deactivate
+        ).execute()
+    return len(to_deactivate)
+
+
+def has_identical_file_hash(county: str, file_hash: str) -> bool:
+    """Return True if this county already has a successful scrape_runs row with the same file_hash."""
+    client = get_supabase_client()
+    resp = (
+        client.table("scrape_runs")
+        .select("id")
+        .eq("county", county)
+        .eq("file_hash", file_hash)
+        .eq("status", "success")
+        .limit(1)
+        .execute()
+    )
+    return bool(resp.data)
 
 
 def county_had_previous_records(county: str) -> bool:
@@ -64,6 +109,8 @@ def record_scrape_run(
     records_new: int,
     warnings: list[str] | None = None,
     error: str | None = None,
+    source_file: str | None = None,
+    file_hash: str | None = None,
 ) -> None:
     """Insert a scrape_runs audit row into Supabase."""
     client = get_supabase_client()
@@ -77,5 +124,7 @@ def record_scrape_run(
             "records_new": records_new,
             "warnings": warnings or [],
             "error": error,
+            "source_file": source_file,
+            "file_hash": file_hash,
         }
     ).execute()

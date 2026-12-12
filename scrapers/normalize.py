@@ -84,6 +84,13 @@ class NormalizedOwner:
     has_estate_indicator: bool
 
 
+def normalize_parcel_number(raw: str | None) -> str:
+    """Normalize a PIN/APN as a string, preserving leading zeros and stripping dashes/spaces."""
+    if raw is None:
+        return ""
+    return re.sub(r"[-\s]+", "", str(raw).strip()).upper()
+
+
 def normalize_address(raw: str | None) -> NormalizedAddress:
     """Normalize a street address: uppercase, strip punctuation, standardize directionals/suffixes, split unit."""
     if not raw or not raw.strip():

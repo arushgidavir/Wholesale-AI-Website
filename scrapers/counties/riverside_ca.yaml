@@ -1,0 +1,46 @@
+name: Riverside
+state: CA
+fips_code: "06065"
+platform: local_csv
+file_path: scrapers/data/riverside_delinquent_tax.csv
+aggregate_by_parcel: true
+requires_login: false
+credential_env_prefix: ""
+data_types:
+  - tax_delinquent
+schedule: monthly
+active: false
+notes: >
+  Riverside County tax delinquent and assessment roll CSVs are downloaded manually
+  into scrapers/data/ (git-ignored). Keep active: false until files are placed.
+field_map:
+  parcel_number: Pin
+  mail_name: MailName
+  address: MailAddress
+  city_state: MailCityState
+  zip: MailZip
+  description: Description
+  owner_name: LegalParty1
+  amount: RedemptionAmount
+  power_of_sale_date: PowerOfSaleDate
+  tax_year: TaxYear
+  bill_status: BillStatus
+parcels:
+  source_type: local_csv
+  file_path: scrapers/data/riverside_assessment_roll.csv
+  field_map:
+    parcel_number: PIN
+    legal_party_1: LegalParty1
+    legal_party_2: LegalParty2
+    legal_party_3: LegalParty3
+    legal_party_4: LegalParty4
+    mail_name: MailName
+    mailing_address: MailAddress
+    city: SitusCityName
+    zip: SitusZipCode
+    situs_street_number: SitusStreetNumber
+    situs_street_name: SitusStreetName
+    situs_street_type: SitusStreetType
+    situs_unit_number: SitusUnitNumber
+    land_value: Land
+    improvements_value: Improvements

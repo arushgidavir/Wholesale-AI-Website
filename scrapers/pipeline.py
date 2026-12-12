@@ -6,6 +6,8 @@ from pathlib import Path
 
 from scrapers.db import (
     county_had_previous_records,
+    deactivate_missing_records,
+    has_identical_file_hash,
     record_scrape_run,
     upsert_distress_records,
 )
@@ -35,11 +37,28 @@ def dedupe_records(records: list[DistressRecord]) -> list[DistressRecord]:
     return list(seen.values())
 
 
-def run_county(config: CountyConfig, *, dry_run: bool = False) -> ScrapeResult:
+def run_county(
+    config: CountyConfig, *, dry_run: bool = False, force: bool = False
+) -> ScrapeResult:
     """Run a single county scraper, dedupe, and optionally upsert to Supabase."""
     started_at = datetime.now(timezone.utc).isoformat()
     scraper = get_scraper(config)
     result = scraper.run()
+
+    if (
+        not dry_run
+        and not force
+        and result.status == "success"
+        and result.file_hash
+        and has_identical_file_hash(config.name, result.file_hash)
+    ):
+        logger.info(
+            "[%s] Skipping re-import: identical file_hash (%s)",
+            config.name,
+            result.file_hash[:12],
+        )
+        result.warnings.append("Skipped re-import: identical file hash (use --force to override).")
+        return result
 
     deduped = dedupe_records(result.records)
     result.records = deduped
@@ -57,6 +76,13 @@ def run_county(config: CountyConfig, *, dry_run: bool = False) -> ScrapeResult:
             result.warnings.append(warning)
         elif deduped:
             records_new = upsert_distress_records(deduped)
+            default_type = config.data_types[0] if config.data_types else "tax_delinquent"
+            active_pins = {r.case_or_parcel_number for r in deduped}
+            deactivate_missing_records(
+                source_county=f"{config.name}, {config.state}",
+                record_type=default_type,
+                active_parcels=active_pins,
+            )
 
     finished_at = datetime.now(timezone.utc).isoformat()
 
@@ -70,6 +96,8 @@ def run_county(config: CountyConfig, *, dry_run: bool = False) -> ScrapeResult:
             records_new=records_new,
             warnings=result.warnings,
             error=result.error,
+            source_file=result.source_file,
+            file_hash=result.file_hash,
         )
 
     logger.info(
