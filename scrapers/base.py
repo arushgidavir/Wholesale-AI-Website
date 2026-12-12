@@ -5,6 +5,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 from scrapers.auth import ManualAttentionRequired
+from scrapers.http_utils import RobotsDisallowedError
 from scrapers.models import CountyConfig, DistressRecord, ScrapeResult
 
 logger = logging.getLogger(__name__)
@@ -31,7 +32,7 @@ class BaseScraper(ABC):
         """Normalize parsed dicts into DistressRecord instances."""
 
     def run(self) -> ScrapeResult:
-        """Execute fetch -> parse -> normalize with standard error/manual-attention handling."""
+        """Execute fetch -> parse -> normalize with standard status handling."""
         try:
             raw_data = self.fetch()
             parsed = self.parse(raw_data)
@@ -40,6 +41,13 @@ class BaseScraper(ABC):
                 county=self.config.name,
                 status="success",
                 records=records,
+            )
+        except RobotsDisallowedError as exc:
+            logger.warning("[%s] Skipped due to robots.txt: %s", self.config.name, exc)
+            return ScrapeResult(
+                county=self.config.name,
+                status="skipped_robots",
+                warnings=[str(exc)],
             )
         except ManualAttentionRequired as exc:
             logger.warning("[%s] Needs manual attention: %s", self.config.name, exc)
@@ -52,6 +60,6 @@ class BaseScraper(ABC):
             logger.exception("[%s] Scrape failed: %s", self.config.name, exc)
             return ScrapeResult(
                 county=self.config.name,
-                status="error",
+                status="failed",
                 error=str(exc),
             )

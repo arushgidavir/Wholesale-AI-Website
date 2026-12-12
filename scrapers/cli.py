@@ -56,7 +56,7 @@ def cmd_run_all_active(*, dry_run: bool = False) -> int:
             f"{result.county}: status={result.status}, records={len(result.records)}"
             + (f", error={result.error}" if result.error else "")
         )
-        if result.status == "error":
+        if result.status == "failed":
             exit_code = 1
     return exit_code
 

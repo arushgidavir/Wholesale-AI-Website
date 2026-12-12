@@ -14,6 +14,10 @@ DEFAULT_USER_AGENT = (
 )
 
 
+class RobotsDisallowedError(Exception):
+    """Raised when robots.txt disallows fetching and robots_override is False."""
+
+
 def check_robots_txt(url: str, user_agent: str = DEFAULT_USER_AGENT) -> bool:
     """Return True if allowed by robots.txt; log a warning and return False if disallowed."""
     parsed = urlparse(url)
@@ -44,9 +48,14 @@ def fetch_with_backoff(
     delay_seconds: float = 1.0,
     max_retries: int = 3,
     timeout: float = 30.0,
+    robots_override: bool = False,
 ) -> httpx.Response:
-    """Fetch a URL with rate-limit delay, clear User-Agent, and exponential backoff."""
-    check_robots_txt(url, user_agent=user_agent)
+    """Fetch a URL with robots.txt check, rate-limit delay, clear User-Agent, and backoff."""
+    allowed = check_robots_txt(url, user_agent=user_agent)
+    if not allowed:
+        if not robots_override:
+            raise RobotsDisallowedError(f"robots.txt disallows fetching {url}")
+        logger.warning("robots_override=true: proceeding despite robots.txt disallow for %s", url)
 
     last_exc: Exception | None = None
     for attempt in range(max_retries):

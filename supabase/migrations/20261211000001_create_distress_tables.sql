@@ -5,16 +5,21 @@ create table if not exists public.distress_records (
   record_type text not null,
   case_or_parcel_number text not null,
   owner_name text not null default '',
+  party_role text not null default 'owner',
   address text not null default '',
-  filing_date text,
+  filing_date date,
   amount numeric,
+  status text,
+  raw jsonb not null default '{}'::jsonb,
   source_url text not null,
   scraped_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   constraint distress_records_unique_key unique (
     source_county,
     record_type,
-    case_or_parcel_number
+    case_or_parcel_number,
+    party_role,
+    owner_name
   )
 );
 
@@ -38,9 +43,19 @@ create table if not exists public.scrape_runs (
   id uuid primary key default gen_random_uuid(),
   county text not null,
   started_at timestamptz not null default now(),
-  status text not null,
+  finished_at timestamptz,
+  status text not null check (
+    status in (
+      'success',
+      'partial',
+      'failed',
+      'needs_manual_attention',
+      'skipped_robots'
+    )
+  ),
   records_found integer not null default 0,
   records_new integer not null default 0,
+  warnings jsonb not null default '[]'::jsonb,
   error text
 );
 
