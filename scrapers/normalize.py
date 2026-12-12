@@ -34,7 +34,7 @@ STREET_SUFFIXES: dict[str, str] = {
 }
 
 UNIT_PATTERN = re.compile(
-    r"\b(?:APT|APARTMENT|UNIT|STE|SUITE|BLDG|BUILDING|FL|FLOOR|LOT|RM|ROOM|#)\s*([A-Z0-9-]+)\b",
+    r"(?:(?:\b(?:APT|APARTMENT|UNIT|STE|SUITE|BLDG|BUILDING|FL|FLOOR|LOT|RM|ROOM)\b)|#)\s*([A-Z0-9-]+)\b",
     re.IGNORECASE,
 )
 
