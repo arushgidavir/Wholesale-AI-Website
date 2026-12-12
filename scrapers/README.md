@@ -27,6 +27,9 @@ Run from the repository root:
 # List all configured counties
 python -m scrapers list
 
+# Discover official sources for a county and generate a draft YAML (active: false)
+python -m scrapers discover --county "Travis" --state TX
+
 # Run a single county
 python -m scrapers run --county "Example County"
 

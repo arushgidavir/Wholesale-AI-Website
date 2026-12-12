@@ -4,6 +4,7 @@ import argparse
 import logging
 import sys
 
+from scrapers.discover import discover_county, write_draft_yaml
 from scrapers.pipeline import load_counties, run_county
 
 
@@ -61,6 +62,20 @@ def cmd_run_all_active(*, dry_run: bool = False) -> int:
     return exit_code
 
 
+def cmd_discover(county_name: str, state: str) -> int:
+    print(f"Discovering official sources for {county_name}, {state.upper()}...")
+    candidates = discover_county(county_name, state)
+    draft_path = write_draft_yaml(county_name, state, candidates)
+    print(f"Found {len(candidates)} official candidate(s). Draft saved to: {draft_path}")
+    for c in candidates:
+        flag_note = f" | FLAGS: {', '.join(c.flags)}" if c.flags else ""
+        print(
+            f"  - [{c.data_type}] {c.url} (platform={c.platform_guess}, "
+            f"login={c.requires_login}, confidence={c.confidence}{flag_note})"
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m scrapers",
@@ -83,11 +98,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Run fetch/parse/normalize/dedupe without writing to Supabase",
     )
 
+    discover_parser = sub.add_parser(
+        "discover", help="Discover official county sources and generate a draft YAML"
+    )
+    discover_parser.add_argument("--county", required=True, help="County name")
+    discover_parser.add_argument("--state", required=True, help="2-letter state code")
+
     args = parser.parse_args(argv)
     _configure_logging(args.verbose)
 
     if args.command == "list":
         return cmd_list()
+    if args.command == "discover":
+        return cmd_discover(args.county, args.state)
     if args.command == "run":
         if args.all_active:
             return cmd_run_all_active(dry_run=args.dry_run)
