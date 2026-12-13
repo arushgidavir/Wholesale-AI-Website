@@ -8,6 +8,7 @@ from scrapers.db import (
     county_had_previous_records,
     deactivate_missing_records,
     has_identical_file_hash,
+    previous_successful_records_found,
     record_scrape_run,
     upsert_distress_records,
 )
@@ -115,11 +116,29 @@ def run_county(
         result.warnings.append("Skipped re-import: identical file hash (use --force to override).")
         return result
 
+    pre_dedupe_count = len(result.records)
     deduped = dedupe_records(result.records)
     result.records = deduped
+    result.duplicate_count = pre_dedupe_count - len(deduped)
 
     records_found = len(deduped)
     records_new = 0
+
+    if (
+        not dry_run
+        and result.status == "success"
+        and records_found > 0
+    ):
+        previous_found = previous_successful_records_found(config.name)
+        if previous_found is not None and records_found < previous_found * 0.7:
+            warning = (
+                f"Record count dropped from {previous_found} to {records_found} "
+                f"for {config.name} (>30%); marking run partial and skipping "
+                "deactivation."
+            )
+            logger.warning("[%s] %s", config.name, warning)
+            result.status = "partial"
+            result.warnings.append(warning)
 
     if not dry_run and result.status in {"success", "partial"}:
         if records_found == 0 and county_had_previous_records(config.name):

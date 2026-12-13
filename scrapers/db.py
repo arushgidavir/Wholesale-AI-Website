@@ -101,6 +101,24 @@ def county_had_previous_records(county: str) -> bool:
     return bool(response.data)
 
 
+def previous_successful_records_found(county: str) -> int | None:
+    """Return records_found from the latest successful run with records, if any."""
+    client = get_supabase_client()
+    response = (
+        client.table("scrape_runs")
+        .select("records_found")
+        .eq("county", county)
+        .eq("status", "success")
+        .gt("records_found", 0)
+        .order("finished_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    if not response.data:
+        return None
+    return int(response.data[0].get("records_found") or 0)
+
+
 def record_scrape_run(
     *,
     county: str,

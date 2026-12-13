@@ -41,6 +41,9 @@ class BaseScraper(ABC):
                 county=self.config.name,
                 status="success",
                 records=records,
+                source_file=getattr(self, "_source_file", None),
+                file_hash=getattr(self, "_file_hash", None),
+                skipped_count=getattr(self, "_skipped_count", 0),
             )
         except RobotsDisallowedError as exc:
             logger.warning("[%s] Skipped due to robots.txt: %s", self.config.name, exc)

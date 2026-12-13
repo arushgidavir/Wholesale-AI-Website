@@ -114,16 +114,9 @@ def cmd_run_county(
     result = run_county(target, dry_run=dry_run, force=force)
     print(
         f"{result.county}: status={result.status}, records={len(result.records)}, "
-        f"skipped={result.skipped_count}"
+        f"skipped={result.skipped_count}, duplicates={result.duplicate_count}"
         + (f", error={result.error}" if result.error else "")
     )
-    if dry_run and result.records:
-        print("Sample records (owner names masked):")
-        for rec in result.records[:3]:
-            print(
-                f"  - pin={rec.case_or_parcel_number} | owner={mask_owner_name(rec.owner_name)} "
-                f"| amount={rec.amount} | status={rec.status} | filing_date={rec.filing_date}"
-            )
     return 0 if result.status == "success" else 1
 
 
@@ -173,7 +166,8 @@ def cmd_run_all_active(*, dry_run: bool = False, force: bool = False) -> int:
     for c in counties:
         result = run_county(c, dry_run=dry_run, force=force)
         print(
-            f"{result.county}: status={result.status}, records={len(result.records)}"
+            f"{result.county}: status={result.status}, records={len(result.records)}, "
+            f"skipped={result.skipped_count}, duplicates={result.duplicate_count}"
             + (f", error={result.error}" if result.error else "")
         )
         if result.status == "failed":

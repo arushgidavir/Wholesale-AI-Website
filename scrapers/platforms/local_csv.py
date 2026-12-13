@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import csv
 import hashlib
-from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from scrapers.aggregate import aggregate_by_parcel
 from scrapers.base import BaseScraper
 from scrapers.models import DistressRecord, ScrapeResult
 from scrapers.normalize import normalize_parcel_number
@@ -114,73 +114,13 @@ class LocalCsvScraper(BaseScraper):
                 )
             return records
 
-        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        self._skipped_count = 0
-
-        for row in parsed_rows:
-            pin = normalize_parcel_number(row.get(col("parcel_number")))
-            if not pin:
-                self._skipped_count += 1
-                continue
-            grouped[pin].append(row)
-
-        records = []
-        source_label = f"local://{Path(str(self.config.raw.get('file_path', ''))).name}"
-
-        for pin, rows in grouped.items():
-            years: list[int] = []
-            total_amount = 0.0
-            has_amount = False
-            power_of_sale_date: str | None = None
-            latest_owner = ""
-            latest_addr = ""
-
-            for r in rows:
-                yr_raw = str(r.get(col("tax_year")) or "").strip()
-                if yr_raw.isdigit():
-                    years.append(int(yr_raw))
-                amt = _parse_amount(r.get(col("amount")))
-                if amt is not None:
-                    total_amount += amt
-                    has_amount = True
-                if not power_of_sale_date:
-                    power_of_sale_date = _parse_date(r.get(col("power_of_sale_date")))
-                owner_cand = str(
-                    r.get(col("owner_name")) or r.get(col("mail_name")) or ""
-                ).strip()
-                if owner_cand:
-                    latest_owner = owner_cand
-                addr_cand = str(r.get(col("address")) or "").strip()
-                if addr_cand:
-                    latest_addr = addr_cand
-
-            yr_count = len(years) if years else len(rows)
-            oldest_year = min(years) if years else None
-            status = (
-                f"delinquent_{yr_count}_year"
-                if yr_count == 1
-                else f"delinquent_{yr_count}_years"
-            )
-
-            records.append(
-                DistressRecord(
-                    source_county=f"{self.config.name}, {self.config.state}",
-                    record_type=default_type,
-                    case_or_parcel_number=pin,
-                    owner_name=latest_owner,
-                    address=latest_addr,
-                    filing_date=power_of_sale_date,
-                    amount=round(total_amount, 2) if has_amount else None,
-                    status=status,
-                    raw={
-                        "oldest_tax_year": oldest_year,
-                        "delinquent_years_count": yr_count,
-                        "years": rows,
-                    },
-                    source_url=source_label,
-                )
-            )
-
+        records, self._skipped_count = aggregate_by_parcel(
+            parsed_rows,
+            source_county=f"{self.config.name}, {self.config.state}",
+            record_type=default_type,
+            field_map=field_map,
+            source_url=f"local://{Path(str(self.config.raw.get('file_path', ''))).name}",
+        )
         return records
 
     def run(self) -> ScrapeResult:

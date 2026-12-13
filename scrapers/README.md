@@ -4,8 +4,10 @@ County-driven distressed-property scraper framework (Python + Playwright).
 
 ## Setup
 
+Python 3.11+ is required. The root `.python-version` pins 3.11, and the GitHub Actions workflow reads that file.
+
 ```bash
-python3 -m venv scrapers/.venv
+python3.11 -m venv scrapers/.venv
 source scrapers/.venv/bin/activate
 pip install -r scrapers/requirements.txt
 playwright install chromium
@@ -52,6 +54,7 @@ python -m scrapers run --county "Example County"
 python -m scrapers run --all-active
 
 # Dry run (fetch/parse/normalize/dedupe without writing to Supabase)
+# Prints counts only: records, skipped, and duplicates.
 python -m scrapers run --county "Example County" --dry-run
 
 # Force re-import even if file hash matches a previous run
@@ -99,8 +102,61 @@ compares per-page/total parsed counts to any stated PDF total. Scanned PDFs
 return `needs_manual_attention` with an "OCR is not enabled" message.
 
 If more than 2% of expected rows fail, the run is marked `partial`: valid rows
-are still upserted, but missing records are not deactivated. `--dry-run` previews
-owner names masked.
+are still upserted, but missing records are not deactivated. `--dry-run` prints
+counts only and never prints owner names or addresses.
+
+## Socrata Sources
+
+The `socrata` platform reads a public Socrata/SODA dataset, aggregates multi-year
+delinquent rows into one record per parcel, and supports pagination with
+`$limit`/`$offset`. Aggregation keeps the oldest tax year, the distinct
+delinquent-year count, the sum of per-year amounts, and the latest non-empty
+power-of-sale/sale-notice date. Set `select_fields` to fetch only the columns you
+need and `detail_fields` to whitelist what is kept in `raw.years` (for example,
+omit mailing-address columns). Use `where` to filter server-side before
+aggregation; Sonoma uses `redeemed_date IS NULL` so paid/redeemed rows do not
+remain active leads.
+
+```yaml
+platform: socrata
+base_url: https://data.example.gov/resource/abcd-1234.json
+metadata_url: https://data.example.gov/api/views/abcd-1234.json
+dataset_id: abcd-1234
+aggregate_by_parcel: true
+field_map:
+  parcel_number: assessment_number
+  tax_year: taxyear
+  amount: defaultamt
+  power_of_sale_date: salenoticedate
+  address: location_address
+where: redeemed_date IS NULL
+select_fields: [assessment_number, taxyear, defaultamt, salenoticedate, location_address, location_city_state]
+address_fields: [location_address, location_city_state]
+detail_fields: [taxyear, defaultamt, salenoticedate]
+```
+
+Sonoma County is configured in `scrapers/counties/sonoma_ca.yaml` using the
+official ACTTC "Defaulted Tax Data" dataset (`bp8v-uax7`). It remains
+`active: false` until the live dry-run is reviewed.
+
+## Drop Protection
+
+Before deactivating missing records, the pipeline compares the current record
+count to the latest successful run. If the current count is more than 30% lower,
+the run is marked `partial`: valid records are still upserted, but missing
+records are not deactivated and the CLI exits non-zero.
+
+## Automated Runs
+
+`.github/workflows/scrape-sonoma.yml` runs Sonoma daily at 14:00 UTC and on
+manual dispatch. Add these encrypted GitHub Actions repository secrets:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+
+The workflow installs scraper dependencies, runs the scraper tests, then runs
+`python -m scrapers run --county Sonoma`. Partial or failed runs fail the job and
+are recorded in `scrape_runs`.
 
 ## Adding a County's Parcel Source
 
@@ -129,7 +185,7 @@ attributes). Missing owner names are valid and stored as `NULL`.
 
 1. Create a YAML file in `scrapers/counties/<county_slug>.yaml` with:
    - `name`, `state`, `fips_code`
-   - `platform`: `local_csv`, `csv_download`, `pdf_list`, `tyler_odyssey`, or `custom`
+   - `platform`: `local_csv`, `csv_download`, `pdf_list`, `socrata`, `tyler_odyssey`, or `custom`
    - `base_url` — required for URL-based platforms; optional for `local_csv`,
      `pdf_list`, or any config that reads a local `file_path`
    - `requires_login` (`true` / `false`) and `credential_env_prefix`

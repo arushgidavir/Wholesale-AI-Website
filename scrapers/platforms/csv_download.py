@@ -13,8 +13,12 @@ from scrapers.registry import register_scraper
 _DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m-%d-%Y", "%Y/%m/%d")
 
 
-def _parse_amount(raw: str | None) -> float | None:
-    if not raw:
+def _parse_amount(raw: Any) -> float | None:
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    if not isinstance(raw, str):
         return None
     cleaned = raw.strip().replace("$", "").replace(",", "")
     if not cleaned:

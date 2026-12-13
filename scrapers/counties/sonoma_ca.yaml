@@ -1,0 +1,53 @@
+name: Sonoma
+state: CA
+fips_code: "06097"
+platform: socrata
+base_url: https://data.sonomacounty.ca.gov/resource/bp8v-uax7.json
+metadata_url: https://data.sonomacounty.ca.gov/api/views/bp8v-uax7.json
+dataset_id: bp8v-uax7
+requires_login: false
+credential_env_prefix: ""
+data_types:
+  - tax_delinquent
+schedule: daily
+active: false
+notes: >
+  Official County of Sonoma Auditor-Controller-Treasurer-Tax Collector
+  "Defaulted Tax Data" on SoCoData (Socrata dataset bp8v-uax7).
+  Source page: https://data.sonomacounty.ca.gov/Government/Defaulted-Tax-Data/bp8v-uax7
+  At discovery: 9,788 total rows and 6,775 distinct APNs, of which 2,873 rows
+  are redeemed/paid. Excluding redeemed rows leaves 6,915 delinquent rows and
+  4,405 distinct APNs (tax years 2013-2025). Metadata rowsUpdatedAt 2026-12-13.
+  License is not specified in the Socrata metadata; attribution is the County
+  of Sonoma ACTTC. Amounts are defaulted-tax amounts, not payoff quotes.
+  Keep active: false until the live dry-run is reviewed.
+aggregate_by_parcel: true
+where: redeemed_date IS NULL
+field_map:
+  parcel_number: assessment_number
+  tax_year: taxyear
+  amount: defaultamt
+  power_of_sale_date: salenoticedate
+  address: location_address
+select_fields:
+  - assessment_number
+  - taxyear
+  - default_date
+  - defaultamt
+  - salenoticedate
+  - assessment_roll_year
+  - defaultnum
+  - taxability
+  - location_address
+  - location_city_state
+address_fields:
+  - location_address
+  - location_city_state
+detail_fields:
+  - taxyear
+  - default_date
+  - defaultamt
+  - salenoticedate
+  - assessment_roll_year
+  - defaultnum
+  - taxability

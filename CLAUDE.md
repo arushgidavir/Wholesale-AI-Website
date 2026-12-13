@@ -10,7 +10,7 @@ Web platform for a real estate wholesaling business. It will eventually find dis
 - **Backend / Auth / Database**: Supabase
 - **Hosting**: Vercel
 - **Maps**: Mapbox
-- **Scrapers (planned)**: Python + Playwright (in `/scrapers`)
+- **Scrapers (planned)**: Python 3.11+ with Playwright (in `/scrapers`); GitHub Actions uses 3.11
 
 ## Conventions
 
@@ -38,3 +38,8 @@ Web platform for a real estate wholesaling business. It will eventually find dis
   - `parcels.owner_name` is nullable for free feeds that omit owners. APN matching normalizes both sides, and `match --report` counts addressed leads with no owner.
   - `scrapers/.env` is loaded automatically at CLI startup (without overriding shell variables). `python -m scrapers doctor` checks env var presence by name only, Supabase connectivity, county configs, and gitignore rules without printing secrets.
   - `scrapers/counties/drafts/` is never loaded as real counties.
+  - `socrata` platform reads official SODA datasets with pagination, column selection, and multi-year parcel aggregation shared with `local_csv`.
+  - Sonoma County (`scrapers/counties/sonoma_ca.yaml`, Socrata dataset `bp8v-uax7`) is configured but `active: false` pending live dry-run review. It filters `redeemed_date IS NULL`, leaving 6,915 delinquent rows / 4,405 APNs from 9,788 total rows.
+  - Runs that are more than 30% below the latest successful record count are marked `partial`, upsert valid rows, skip deactivation, and exit non-zero.
+  - `.github/workflows/scrape-sonoma.yml` runs Sonoma daily at 14:00 UTC using encrypted `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` secrets.
+  - `--dry-run` prints counts only (records, skipped, duplicates) and never prints owner names or addresses.

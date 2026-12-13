@@ -160,3 +160,4 @@ class ScrapeResult:
     source_file: str | None = None
     file_hash: str | None = None
     skipped_count: int = 0
+    duplicate_count: int = 0
