@@ -11,7 +11,13 @@ from scrapers.db import (
     record_scrape_run,
     upsert_distress_records,
 )
-from scrapers.models import CountyConfig, DistressRecord, ScrapeResult
+from scrapers.models import (
+    CountyConfig,
+    CountyConfigError,
+    DistressRecord,
+    ScrapeResult,
+    peek_county_name,
+)
 from scrapers.registry import get_scraper
 
 logger = logging.getLogger(__name__)
@@ -19,13 +25,62 @@ logger = logging.getLogger(__name__)
 COUNTIES_DIR = Path(__file__).resolve().parent / "counties"
 
 
-def load_counties(counties_dir: Path = COUNTIES_DIR) -> list[CountyConfig]:
+def iter_county_config_paths(counties_dir: Path = COUNTIES_DIR) -> list[Path]:
+    """Return real county config paths, never files from a drafts/ directory."""
     if not counties_dir.exists():
         return []
-    configs: list[CountyConfig] = []
+    resolved_dir = counties_dir.resolve()
+    paths: list[Path] = []
     for path in sorted(counties_dir.glob("*.yaml")):
-        configs.append(CountyConfig.from_yaml(path))
+        if not path.is_file():
+            continue
+        if path.parent.resolve() != resolved_dir:
+            continue
+        if path.parent.name == "drafts":
+            continue
+        paths.append(path)
+    return paths
+
+
+def load_counties(counties_dir: Path = COUNTIES_DIR) -> list[CountyConfig]:
+    """Load all valid county configs, warning about and skipping broken files."""
+    configs: list[CountyConfig] = []
+    for path in iter_county_config_paths(counties_dir):
+        try:
+            configs.append(CountyConfig.from_yaml(path))
+        except CountyConfigError as exc:
+            logger.warning("Skipping county config: %s", exc)
+        except Exception as exc:  # noqa: BLE001 - one bad file must not block others
+            logger.warning("Skipping county config %s: %s", path.name, exc)
     return configs
+
+
+def find_county(
+    county_name: str, counties_dir: Path = COUNTIES_DIR
+) -> CountyConfig | None:
+    """Find a specific county, raising a clear error if its config is broken."""
+    key = county_name.strip().lower()
+    if not key:
+        return None
+    paths = iter_county_config_paths(counties_dir)
+
+    # Prefer an exact filename match so a broken target still raises its clear error.
+    for path in paths:
+        if path.stem.lower() == key:
+            return CountyConfig.from_yaml(path)
+
+    for path in paths:
+        try:
+            config = CountyConfig.from_yaml(path)
+        except CountyConfigError as exc:
+            name = (peek_county_name(path) or "").strip().lower()
+            if name == key:
+                raise
+            logger.warning("Skipping county config: %s", exc)
+            continue
+        if config.name.lower() == key:
+            return config
+    return None
 
 
 def dedupe_records(records: list[DistressRecord]) -> list[DistressRecord]:

@@ -2,15 +2,31 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import subprocess
 import sys
 from pathlib import Path
+from typing import Any, Callable
 
+from scrapers.db import get_supabase_client
 from scrapers.discover import discover_county, normalize_state, write_draft_yaml
+from scrapers.env import SCRAPERS_ENV_PATH, load_scrapers_env
 from scrapers.matching import generate_match_report, match_county
+from scrapers.models import CountyConfig, CountyConfigError
 from scrapers.parcels.importer import import_parcels_for_county
-from scrapers.pipeline import COUNTIES_DIR, load_counties, run_county
+from scrapers.pipeline import (
+    COUNTIES_DIR,
+    find_county,
+    iter_county_config_paths,
+    load_counties,
+    run_county,
+)
 from scrapers.platforms.local_csv import mask_owner_name
 from scrapers.search import SearchProviderError
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+REQUIRED_ENV_VARS = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
+OPTIONAL_ENV_VARS = ("SEARCH_API_KEY",)
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -26,55 +42,6 @@ def cmd_list() -> int:
     if not counties:
         print("No county configs found in scrapers/counties/.")
         return 0
-
-
-def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
-        return 1
-    count = import_parcels_for_county(
-        target,
-        dry_run=dry_run,
-        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
-    )
-    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
-    return 0
-
-
-def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
-    if report:
-        rep = generate_match_report()
-        print(f"Total matches: {rep['total']}")
-        print(f"By method: {rep['by_method']}")
-        print(f"By status: {rep['by_status']}")
-        print("Lowest 20 confidence matches:")
-        for m in rep["lowest_20"]:
-            print(
-                f"  - id={m['id']} method={m['match_method']} "
-                f"conf={m['confidence']} status={m['status']}"
-            )
-        return 0
-
-    if not county_name:
-        print("Either --county or --report is required.", file=sys.stderr)
-        return 1
-
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
-        return 1
-    count = match_county(target, dry_run=dry_run)
-    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
-    return 0
     for c in counties:
         status = "active" if c.active else "inactive"
         types = ", ".join(c.data_types) or "none"
@@ -83,11 +50,11 @@ def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = 
 
 
 def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
+    try:
+        target = find_county(county_name)
+    except CountyConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
@@ -118,11 +85,11 @@ def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = 
         print("Either --county or --report is required.", file=sys.stderr)
         return 1
 
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
+    try:
+        target = find_county(county_name)
+    except CountyConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
@@ -131,21 +98,14 @@ def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = 
     return 0
 
 
-def _find_county(county_name: str):
-    key = county_name.strip().lower()
-    for path in sorted(COUNTIES_DIR.glob("*.yaml")):
-        from scrapers.models import CountyConfig
-
-        cfg = CountyConfig.from_yaml(path)
-        if cfg.name.lower() == key or path.stem.lower() == key:
-            return cfg
-    return None
-
-
 def cmd_run_county(
     county_name: str, *, dry_run: bool = False, force: bool = False
 ) -> int:
-    target = _find_county(county_name)
+    try:
+        target = find_county(county_name)
+    except CountyConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     if target is None:
         print(f"County not found: {county_name}", file=sys.stderr)
         return 1
@@ -165,112 +125,15 @@ def cmd_run_county(
     return 0 if result.status == "success" else 1
 
 
-def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
-        return 1
-    count = import_parcels_for_county(
-        target,
-        dry_run=dry_run,
-        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
-    )
-    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
-    return 0
-
-
-def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
-    if report:
-        rep = generate_match_report()
-        print(f"Total matches: {rep['total']}")
-        print(f"By method: {rep['by_method']}")
-        print(f"By status: {rep['by_status']}")
-        print("Lowest 20 confidence matches:")
-        for m in rep["lowest_20"]:
-            print(
-                f"  - id={m['id']} method={m['match_method']} "
-                f"conf={m['confidence']} status={m['status']}"
-            )
-        return 0
-
-    if not county_name:
-        print("Either --county or --report is required.", file=sys.stderr)
-        return 1
-
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
-        return 1
-    count = match_county(target, dry_run=dry_run)
-    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
-    return 0 if result.status == "success" else 1
-
-
-def cmd_run_all_active(*, dry_run: bool = False) -> int:
+def cmd_run_all_active(*, dry_run: bool = False, force: bool = False) -> int:
     counties = [c for c in load_counties() if c.active]
     if not counties:
         print("No active counties configured.")
         return 0
 
-
-def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
-        return 1
-    count = import_parcels_for_county(
-        target,
-        dry_run=dry_run,
-        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
-    )
-    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
-    return 0
-
-
-def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
-    if report:
-        rep = generate_match_report()
-        print(f"Total matches: {rep['total']}")
-        print(f"By method: {rep['by_method']}")
-        print(f"By status: {rep['by_status']}")
-        print("Lowest 20 confidence matches:")
-        for m in rep["lowest_20"]:
-            print(
-                f"  - id={m['id']} method={m['match_method']} "
-                f"conf={m['confidence']} status={m['status']}"
-            )
-        return 0
-
-    if not county_name:
-        print("Either --county or --report is required.", file=sys.stderr)
-        return 1
-
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
-        return 1
-    count = match_county(target, dry_run=dry_run)
-    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
-    return 0
     exit_code = 0
     for c in counties:
-        result = run_county(c, dry_run=dry_run)
+        result = run_county(c, dry_run=dry_run, force=force)
         print(
             f"{result.county}: status={result.status}, records={len(result.records)}"
             + (f", error={result.error}" if result.error else "")
@@ -321,55 +184,6 @@ def cmd_discover(
         )
         return 0
 
-
-def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
-        return 1
-    count = import_parcels_for_county(
-        target,
-        dry_run=dry_run,
-        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
-    )
-    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
-    return 0
-
-
-def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
-    if report:
-        rep = generate_match_report()
-        print(f"Total matches: {rep['total']}")
-        print(f"By method: {rep['by_method']}")
-        print(f"By status: {rep['by_status']}")
-        print("Lowest 20 confidence matches:")
-        for m in rep["lowest_20"]:
-            print(
-                f"  - id={m['id']} method={m['match_method']} "
-                f"conf={m['confidence']} status={m['status']}"
-            )
-        return 0
-
-    if not county_name:
-        print("Either --county or --report is required.", file=sys.stderr)
-        return 1
-
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
-        return 1
-    count = match_county(target, dry_run=dry_run)
-    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
-    return 0
-
     print(
         f"Found {len(result.candidates)} official candidate(s). Draft saved to: {draft_path}"
     )
@@ -382,56 +196,138 @@ def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = 
     return 0
 
 
-def cmd_parcels_import(county_name: str, *, dry_run: bool = False) -> int:
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
-    )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
-        return 1
-    count = import_parcels_for_county(
-        target,
-        dry_run=dry_run,
-        progress_callback=lambda n: print(f"  ...upserted {n} parcels"),
-    )
-    print(f"{target.name}: imported {count} parcel(s) (dry_run={dry_run}).")
-    return 0
+def _print_check(ok: bool, label: str, detail: str = "") -> None:
+    line = f"[{'PASS' if ok else 'FAIL'}] {label}"
+    if detail:
+        line += f": {detail}"
+    print(line)
 
 
-def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = False) -> int:
-    if report:
-        rep = generate_match_report()
-        print(f"Total matches: {rep['total']}")
-        print(f"By method: {rep['by_method']}")
-        print(f"By status: {rep['by_status']}")
-        print("Lowest 20 confidence matches:")
-        for m in rep["lowest_20"]:
-            print(
-                f"  - id={m['id']} method={m['match_method']} "
-                f"conf={m['confidence']} status={m['status']}"
+def _is_git_ignored(path: Path, repo_root: Path) -> bool:
+    try:
+        relative = path.resolve().relative_to(repo_root.resolve())
+    except ValueError:
+        return False
+    candidates = [str(relative)]
+    if path.is_dir() or not path.suffix:
+        # A trailing slash is needed for directory-only patterns when the dir
+        # does not exist yet (e.g. "scrapers/data/").
+        candidates.append(f"{relative}/")
+    for candidate in candidates:
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(repo_root), "check-ignore", "-q", "--", candidate],
+                capture_output=True,
+                text=True,
             )
-        return 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if result.returncode == 0:
+            return True
+    return False
 
-    if not county_name:
-        print("Either --county or --report is required.", file=sys.stderr)
-        return 1
 
-    counties = load_counties()
-    target = next(
-        (c for c in counties if c.name.lower() == county_name.strip().lower()),
-        None,
+def _supabase_url_is_set() -> bool:
+    return bool(
+        os.environ.get("SUPABASE_URL")
+        or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
     )
-    if target is None:
-        print(f"County not found: {county_name}", file=sys.stderr)
+
+
+def cmd_doctor(
+    *,
+    env_path: Path = SCRAPERS_ENV_PATH,
+    counties_dir: Path = COUNTIES_DIR,
+    repo_root: Path = REPO_ROOT,
+    client_factory: Callable[[], Any] = get_supabase_client,
+) -> int:
+    """Run environment/config checks without ever printing secret values."""
+    load_scrapers_env(env_path)
+    failures = 0
+
+    def check(ok: bool, label: str, detail: str = "") -> None:
+        nonlocal failures
+        if not ok:
+            failures += 1
+        _print_check(ok, label, detail)
+
+    print("Scraper environment check")
+    print("")
+
+    if env_path.exists():
+        check(True, f"{env_path} exists")
+    else:
+        check(
+            False,
+            f"{env_path} exists",
+            "copy scrapers/.env.example to scrapers/.env",
+        )
+
+    for name in REQUIRED_ENV_VARS:
+        if name == "SUPABASE_URL":
+            is_set = _supabase_url_is_set()
+        else:
+            is_set = bool(os.environ.get(name))
+        check(is_set, f"{name} is set", "" if is_set else "empty or missing")
+
+    for name in OPTIONAL_ENV_VARS:
+        is_set = bool(os.environ.get(name))
+        print(f"[{'PASS' if is_set else 'SKIP'}] {name} is {'set' if is_set else 'empty (optional)'}")
+
+    if all(
+        _supabase_url_is_set() if name == "SUPABASE_URL" else bool(os.environ.get(name))
+        for name in REQUIRED_ENV_VARS
+    ):
+        httpx_logger = logging.getLogger("httpx")
+        previous_level = httpx_logger.level
+        httpx_logger.setLevel(logging.WARNING)
+        try:
+            client = client_factory()
+            client.table("scrape_runs").select("id").limit(1).execute()
+        except Exception as exc:  # noqa: BLE001 - report type only, never secrets
+            check(False, "Supabase connection: harmless read failed", type(exc).__name__)
+        else:
+            check(True, "Supabase connection: harmless read succeeded")
+        finally:
+            httpx_logger.setLevel(previous_level)
+    else:
+        check(False, "Supabase connection: harmless read skipped", "required variables missing")
+
+    config_paths = iter_county_config_paths(counties_dir)
+    if not config_paths:
+        check(False, f"County configs in {counties_dir}", "none found")
+    else:
+        loaded = 0
+        for path in config_paths:
+            try:
+                config = CountyConfig.from_yaml(path)
+            except Exception as exc:  # noqa: BLE001 - report each bad file
+                check(False, f"county config {path.name} loads", str(exc))
+            else:
+                loaded += 1
+                print(f"[PASS] county config {path.name} loads ({config.name}, {config.state})")
+        if loaded == len(config_paths):
+            print(f"[PASS] all {loaded} county config(s) loaded")
+        else:
+            print(f"[FAIL] {len(config_paths) - loaded} of {len(config_paths)} county config(s) failed")
+
+    for label, path in (
+        ("scrapers/.env", SCRAPERS_ENV_PATH),
+        ("scrapers/data/", repo_root / "scrapers" / "data"),
+    ):
+        ignored = _is_git_ignored(path, repo_root)
+        check(ignored, f"{label} is git-ignored", "" if ignored else "not ignored by git")
+
+    print("")
+    if failures:
+        print(f"{failures} check(s) failed.")
         return 1
-    count = match_county(target, dry_run=dry_run)
-    print(f"{target.name}: created/updated {count} match(es) (dry_run={dry_run}).")
+    print("All checks passed.")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_scrapers_env()
     parser = argparse.ArgumentParser(
         prog="python -m scrapers",
         description="County-driven distressed-property scraper CLI",
@@ -440,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="List configured counties")
+    sub.add_parser("doctor", help="Check environment, Supabase, and county configs")
 
     run_parser = sub.add_parser("run", help="Run scrapers")
     group = run_parser.add_mutually_exclusive_group(required=True)
@@ -493,6 +390,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "list":
         return cmd_list()
+    if args.command == "doctor":
+        return cmd_doctor()
     if args.command == "discover":
         return cmd_discover(
             args.county,

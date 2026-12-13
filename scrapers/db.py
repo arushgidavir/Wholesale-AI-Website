@@ -6,6 +6,7 @@ from typing import Any
 
 from supabase import Client, create_client
 
+from scrapers.env import load_scrapers_env
 from scrapers.models import DistressRecord
 
 logger = logging.getLogger(__name__)
@@ -13,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 def get_supabase_client() -> Client:
     """Create a server-side Supabase client using SUPABASE_SERVICE_ROLE_KEY."""
+    load_scrapers_env()
     url = os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
     service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
     if not url or not service_key:

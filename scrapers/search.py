@@ -9,30 +9,15 @@ from pathlib import Path
 
 import httpx
 
+from scrapers.env import load_scrapers_env
 from scrapers.http_utils import DEFAULT_USER_AGENT
 
-SCRAPERS_ENV_PATH = Path(__file__).resolve().parent / ".env"
 CACHE_DIR = Path(__file__).resolve().parent / ".cache"
 CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 class SearchProviderError(Exception):
     """Raised when a search provider fails, is rate-limited, or is misconfigured."""
-
-
-def load_scrapers_env(env_path: Path = SCRAPERS_ENV_PATH) -> None:
-    """Load key=value pairs from scrapers/.env into os.environ without overwriting."""
-    if not env_path.exists():
-        return
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = value
 
 
 def _cache_path(query: str, cache_dir: Path = CACHE_DIR) -> Path:
