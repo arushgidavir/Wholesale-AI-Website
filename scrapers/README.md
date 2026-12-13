@@ -9,6 +9,9 @@ python3 -m venv scrapers/.venv
 source scrapers/.venv/bin/activate
 pip install -r scrapers/requirements.txt
 playwright install chromium
+
+# For tests/development (adds the pinned fake-PDF generator)
+pip install -r scrapers/requirements-dev.txt
 ```
 
 ## Environment Variables
@@ -60,6 +63,9 @@ python -m scrapers parcels import --county "Example County"
 # Match distress records to parcels and view report
 python -m scrapers match --county "Example County"
 python -m scrapers match --report
+
+# Inspect a PDF list without printing full names or addresses
+python -m scrapers pdf inspect --file scrapers/data/riverside_tax_defaulted_pdf_list.pdf
 ```
 
 ## PDF List Sources

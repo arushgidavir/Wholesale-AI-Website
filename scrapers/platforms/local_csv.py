@@ -31,6 +31,23 @@ def mask_owner_name(name: str) -> str:
     return " ".join(masked)
 
 
+def mask_address(address: str) -> str:
+    """Partly mask an address for safe CLI preview (e.g., '123 MAIN ST' -> '123 M*** ST')."""
+    if not address or not address.strip():
+        return "(none)"
+    parts = address.strip().split()
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts) == 2:
+        return f"{parts[0]} ***"
+    masked = [
+        parts[0],
+        *[f"{part[0]}***" if len(part) > 1 else "*" for part in parts[1:-1]],
+        parts[-1],
+    ]
+    return " ".join(masked)
+
+
 @register_scraper("local_csv")
 class LocalCsvScraper(BaseScraper):
     """Reads a local CSV from scrapers/data/ (never committed) and aggregates/normalizes rows."""

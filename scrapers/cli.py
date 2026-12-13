@@ -21,7 +21,8 @@ from scrapers.pipeline import (
     load_counties,
     run_county,
 )
-from scrapers.platforms.local_csv import mask_owner_name
+from scrapers.platforms.local_csv import mask_address, mask_owner_name
+from scrapers.platforms.pdf_list import PdfListScraper
 from scrapers.search import SearchProviderError
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -124,6 +125,42 @@ def cmd_run_county(
                 f"| amount={rec.amount} | status={rec.status} | filing_date={rec.filing_date}"
             )
     return 0 if result.status == "success" else 1
+
+
+def cmd_pdf_inspect(file_path: str) -> int:
+    path = Path(file_path)
+    if not path.exists():
+        print(f"PDF file not found: {file_path}", file=sys.stderr)
+        return 1
+
+    config = CountyConfig(
+        name="PDF Inspect",
+        state="",
+        fips_code="",
+        platform="pdf_list",
+        data_types=["tax_defaulted_power_to_sell"],
+        raw={"file_path": str(path)},
+    )
+    result = PdfListScraper(config).run()
+
+    print(f"PDF: {path.name}")
+    print(f"Status: {result.status}")
+    if result.error:
+        print(f"Error: {result.error}")
+    for warning in result.warnings:
+        print(f"Warning: {warning}")
+    print(f"Records: {len(result.records)}")
+    if result.records:
+        print("Sample records (owner and address masked):")
+        for record in result.records[:5]:
+            tax_year = (record.raw or {}).get("tax_year")
+            print(
+                f"  - pin={record.case_or_parcel_number} "
+                f"| owner={mask_owner_name(record.owner_name)} "
+                f"| address={mask_address(record.address)} "
+                f"| amount={record.amount} | tax_year={tax_year}"
+            )
+    return 0 if result.status in {"success", "partial"} else 1
 
 
 def cmd_run_all_active(*, dry_run: bool = False, force: bool = False) -> int:
@@ -386,6 +423,13 @@ def main(argv: list[str] | None = None) -> int:
     match_group.add_argument("--report", action="store_true", help="Print match report")
     match_parser.add_argument("--dry-run", action="store_true", help="Skip DB upsert")
 
+    pdf_parser = sub.add_parser("pdf", help="PDF list tools")
+    pdf_sub = pdf_parser.add_subparsers(dest="pdf_command", required=True)
+    pdf_inspect = pdf_sub.add_parser(
+        "inspect", help="Inspect a PDF list with names and addresses masked"
+    )
+    pdf_inspect.add_argument("--file", required=True, help="Path to the PDF file")
+
     args = parser.parse_args(argv)
     _configure_logging(args.verbose)
 
@@ -404,6 +448,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_parcels_import(args.county, dry_run=args.dry_run)
     if args.command == "match":
         return cmd_match(args.county, report=args.report, dry_run=args.dry_run)
+    if args.command == "pdf" and args.pdf_command == "inspect":
+        return cmd_pdf_inspect(args.file)
     if args.command == "run":
         if args.all_active:
             return cmd_run_all_active(dry_run=args.dry_run, force=args.force)

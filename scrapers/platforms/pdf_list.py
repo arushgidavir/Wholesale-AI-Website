@@ -52,6 +52,7 @@ DEFAULT_HEADER_KEYWORDS = (
 
 PAGE_NUMBER_RE = re.compile(r"(?i)^\s*(?:page\s+)?\d{1,3}(?:\s+of\s+\d{1,3})?\s*$")
 DATE_LIKE_RE = re.compile(r"^(?:19|20)\d{2}[-/]\d{1,2}[-/]\d{1,2}$")
+PHONE_LIKE_RE = re.compile(r"^\d{3}[- ]\d{3}[- ]\d{4}$")
 
 
 @dataclass(frozen=True)
@@ -297,6 +298,15 @@ class PdfListScraper(BaseScraper):
             return None
         return [positions[f] for f in layout.fields]
 
+    def _first_column_text(
+        self, line: str, field_starts: list[int] | None, layout: _PdfLayout
+    ) -> str:
+        if field_starts:
+            start = field_starts[0]
+            end = field_starts[1] if len(field_starts) > 1 else len(line)
+            return line[start:end]
+        return layout.separator_re.split(line, maxsplit=1)[0]
+
     def _cells_from_line(
         self, line: str, field_starts: list[int] | None, layout: _PdfLayout
     ) -> list[str]:
@@ -425,6 +435,7 @@ class PdfListScraper(BaseScraper):
         page_counts: dict[int, int] = {}
         candidate_failures: list[dict[str, Any]] = []
         stated_totals: list[int] = []
+        total_warning: str | None = None
         rows: list[dict[str, Any]] = []
         by_parcel: dict[str, dict[str, Any]] = {}
         field_starts: list[int] | None = None
@@ -476,10 +487,13 @@ class PdfListScraper(BaseScraper):
                 if PAGE_NUMBER_RE.match(line):
                     continue
 
-                candidate_match = layout.candidate_re.search(line)
+                first_column = self._first_column_text(
+                    line, field_starts, layout
+                ).strip()
+                candidate_match = layout.candidate_re.match(first_column)
                 if candidate_match:
                     token = candidate_match.group(0)
-                    if not DATE_LIKE_RE.match(token):
+                    if not DATE_LIKE_RE.match(token) and not PHONE_LIKE_RE.match(token):
                         candidate_failures.append(
                             {
                                 "page": page_number,
@@ -487,7 +501,7 @@ class PdfListScraper(BaseScraper):
                                 "token": token,
                             }
                         )
-                        continue
+                    continue
 
                 if current is not None:
                     self._append_continuation(
@@ -510,7 +524,15 @@ class PdfListScraper(BaseScraper):
                 by_parcel[parcel] = row
 
         parsed_total = len(rows)
-        stated_total = max(stated_totals) if stated_totals else None
+        if len(stated_totals) == 1:
+            stated_total: int | None = stated_totals[0]
+        else:
+            stated_total = None
+            if len(stated_totals) > 1:
+                total_warning = (
+                    f"Found {len(stated_totals)} stated total lines; "
+                    "using parsed counts instead of a single total."
+                )
         expected_total = (
             stated_total
             if stated_total is not None
@@ -538,6 +560,8 @@ class PdfListScraper(BaseScraper):
                 f"Page {page_number}: parsed {page_counts[page_number]} parcel row(s)."
             )
         self._warnings.append(f"Parsed {parsed_total} parcel row(s) total.")
+        if total_warning:
+            self._warnings.append(total_warning)
         if stated_total is not None:
             self._warnings.append(
                 f"PDF states {stated_total} record(s); parsed {parsed_total}."
@@ -586,10 +610,23 @@ class PdfListScraper(BaseScraper):
             file_hash = compute_file_sha256(path)
             parsed = self.parse(path)
             records = self.normalize(parsed)
-            status = "partial" if self._validation and self._validation.partial else "success"
             skipped_count = (
                 len(self._validation.candidate_failures) if self._validation else 0
             )
+            if self._validation and self._validation.parsed_total == 0:
+                return ScrapeResult(
+                    county=self.config.name,
+                    status="failed",
+                    records=records,
+                    warnings=list(self._warnings),
+                    error=(
+                        "PDF contains extractable text but zero parcel rows were parsed."
+                    ),
+                    source_file=path.name,
+                    file_hash=file_hash,
+                    skipped_count=skipped_count,
+                )
+            status = "partial" if self._validation and self._validation.partial else "success"
             return ScrapeResult(
                 county=self.config.name,
                 status=status,

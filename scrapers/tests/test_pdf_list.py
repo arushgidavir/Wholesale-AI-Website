@@ -6,6 +6,7 @@ from typing import Any
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
+from scrapers.cli import cmd_pdf_inspect
 from scrapers.models import CountyConfig
 from scrapers.platforms import pdf_list
 from scrapers.platforms.pdf_list import PdfListScraper
@@ -110,6 +111,8 @@ def test_pdf_list_handles_headers_page_breaks_wrapped_lines_and_failures(
                 (HEADER, 0),
                 (_row("333-456-789", "ACME LLC", "789 PINE RD", "750.25", "2022"), 0),
                 (_row("123-45-6789", "BAD ROW", "9 BAD ST", "1.00", "2024"), 0),
+                ("2024-01-01", 0),
+                ("951-555-1234", 0),
                 ("Total parcels: 4", 0),
             ],
         ],
@@ -142,9 +145,69 @@ def test_pdf_list_handles_headers_page_breaks_wrapped_lines_and_failures(
     assert "PDF states 4 record(s); parsed 3." in warnings
     assert "page 2, line " in warnings
     assert "token '123-45-6789'" in warnings
+    assert "2024-01-01" not in warnings
+    assert "951-555-1234" not in warnings
     assert "Partial run: 1/4" in warnings
     assert "JOHN DOE" not in warnings
     assert "123 MAIN ST" not in warnings
+
+
+def test_pdf_list_multiple_stated_totals_warns_and_falls_back(tmp_path: Path) -> None:
+    pdf_path = _make_pdf(
+        tmp_path / "two_totals.pdf",
+        [
+            [
+                (HEADER, 0),
+                (_row("123-456-789", "JOHN DOE", "123 MAIN ST", "1000.00", "2024"), 0),
+                ("Total parcels: 1", 0),
+                ("Total parcels: 5", 0),
+            ]
+        ],
+    )
+
+    result = PdfListScraper(_config(pdf_path)).run()
+
+    warnings = "\n".join(result.warnings)
+    assert result.status == "success"
+    assert len(result.records) == 1
+    assert "Found 2 stated total lines" in warnings
+    assert "PDF states" not in warnings
+
+
+def test_pdf_list_text_pdf_with_zero_parcels_fails(tmp_path: Path) -> None:
+    pdf_path = _make_pdf(
+        tmp_path / "zero_parcels.pdf",
+        [[(HEADER, 0), ("Total parcels: 0", 0)]],
+    )
+
+    result = PdfListScraper(_config(pdf_path)).run()
+
+    assert result.status == "failed"
+    assert "zero parcel rows" in (result.error or "")
+    assert result.records == []
+
+
+def test_pdf_inspect_masks_owner_and_address(
+    tmp_path: Path, capsys: Any
+) -> None:
+    pdf_path = _make_pdf(
+        tmp_path / "inspect.pdf",
+        [
+            [
+                (HEADER, 0),
+                (_row("123-456-789", "JOHN DOE", "123 MAIN ST", "1000.00", "2024"), 0),
+            ]
+        ],
+    )
+
+    exit_code = cmd_pdf_inspect(str(pdf_path))
+    output = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert "JOHN DOE" not in output
+    assert "123 MAIN ST" not in output
+    assert "J*** D***" in output
+    assert "123 M*** ST" in output
 
 
 def test_pdf_list_merges_duplicate_parcels_to_one_record(tmp_path: Path) -> None:

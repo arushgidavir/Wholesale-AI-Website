@@ -5,7 +5,11 @@ from pathlib import Path
 from scrapers.models import CountyConfig
 from scrapers.normalize import normalize_parcel_number
 from scrapers.parcels.importer import iter_local_csv_parcels, map_parcel_row
-from scrapers.platforms.local_csv import LocalCsvScraper, mask_owner_name
+from scrapers.platforms.local_csv import (
+    LocalCsvScraper,
+    mask_address,
+    mask_owner_name,
+)
 
 
 def test_normalize_parcel_number_preserves_leading_zeros() -> None:
@@ -17,6 +21,11 @@ def test_normalize_parcel_number_preserves_leading_zeros() -> None:
 def test_mask_owner_name() -> None:
     assert mask_owner_name("ALICE TESTER") == "A*** T***"
     assert mask_owner_name("") == "(none)"
+
+
+def test_mask_address_keeps_number_and_suffix() -> None:
+    assert mask_address("123 MAIN ST") == "123 M*** ST"
+    assert mask_address("") == "(none)"
 
 
 def test_local_csv_delinquent_aggregation_and_missing_file(tmp_path: Path) -> None:
