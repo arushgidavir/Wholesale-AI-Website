@@ -91,7 +91,7 @@ def map_parcel_row(
         "situs_address_normalized": situs_norm,
         "city": get_field("city"),
         "zip": get_field("zip"),
-        "owner_name": owner_raw,
+        "owner_name": owner_raw or None,
         "owner_name_normalized": owner_norm.normalized,
         "owner_is_entity": owner_norm.is_entity,
         "owner_has_estate_indicator": owner_norm.has_estate_indicator,

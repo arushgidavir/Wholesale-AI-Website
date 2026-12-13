@@ -22,6 +22,22 @@ data_types:
 active: true
 """
 
+PDF_LIST_YAML = """\
+name: PDF County
+state: CA
+fips_code: "06065"
+platform: pdf_list
+file_path: scrapers/data/fake.pdf
+data_types:
+  - tax_defaulted_power_to_sell
+pdf_layout:
+  record_type: tax_defaulted_power_to_sell
+  parcel_number_regex: '\\b\\d{3}-\\d{3}-\\d{3}\\b'
+  columns:
+    fields: [parcel_number, owner_name, address, amount, tax_year]
+active: false
+"""
+
 BAD_URL_YAML = """\
 name: Broken County
 state: CA
@@ -52,6 +68,16 @@ def test_local_file_config_does_not_require_base_url(tmp_path: Path) -> None:
     config = CountyConfig.from_yaml(path)
     assert config.base_url == ""
     assert config.platform == "local_csv"
+
+
+def test_pdf_list_config_loads_without_base_url_and_reads_layout(tmp_path: Path) -> None:
+    path = tmp_path / "pdf.yaml"
+    _write(path, PDF_LIST_YAML)
+    config = CountyConfig.from_yaml(path)
+    assert config.platform == "pdf_list"
+    assert config.base_url == ""
+    assert config.pdf_layout["record_type"] == "tax_defaulted_power_to_sell"
+    assert config.pdf_layout["columns"]["fields"][0] == "parcel_number"
 
 
 def test_url_platform_missing_base_url_names_file_and_field(tmp_path: Path) -> None:

@@ -125,3 +125,33 @@ def test_zero_records_after_previous_run_marks_partial() -> None:
     assert result.warnings
     mock_record_run.assert_called_once()
     assert mock_record_run.call_args.kwargs["status"] == "partial"
+
+
+def test_partial_run_upserts_valid_records_without_deactivating() -> None:
+    cfg = _sample_config()
+    record = DistressRecord(
+        source_county="Travis, TX",
+        record_type="tax_delinquent",
+        case_or_parcel_number="123-456-789",
+        owner_name="John Doe",
+        address="101 Main St",
+        filing_date=None,
+        amount=100.0,
+        source_url="local://fake.pdf",
+    )
+    partial_result = ScrapeResult(
+        county="Travis", status="partial", records=[record], warnings=["bad row"]
+    )
+    with (
+        patch("scrapers.pipeline.get_scraper") as mock_get_scraper,
+        patch("scrapers.pipeline.upsert_distress_records", return_value=1) as mock_upsert,
+        patch("scrapers.pipeline.deactivate_missing_records") as mock_deactivate,
+        patch("scrapers.pipeline.record_scrape_run"),
+    ):
+        mock_get_scraper.return_value.run.return_value = partial_result
+        result = run_county(cfg, dry_run=False)
+
+    assert result.status == "partial"
+    mock_upsert.assert_called_once()
+    mock_deactivate.assert_not_called()
+    assert any("partial" in warning.lower() for warning in result.warnings)

@@ -121,23 +121,33 @@ def run_county(
     records_found = len(deduped)
     records_new = 0
 
-    if not dry_run and result.status == "success":
+    if not dry_run and result.status in {"success", "partial"}:
         if records_found == 0 and county_had_previous_records(config.name):
             warning = (
                 f"Zero records returned for {config.name}, which previously had records."
             )
             logger.warning("[%s] %s", config.name, warning)
-            result.status = "partial"
+            if result.status == "success":
+                result.status = "partial"
             result.warnings.append(warning)
         elif deduped:
             records_new = upsert_distress_records(deduped)
-            default_type = config.data_types[0] if config.data_types else "tax_delinquent"
-            active_pins = {r.case_or_parcel_number for r in deduped}
-            deactivate_missing_records(
-                source_county=f"{config.name}, {config.state}",
-                record_type=default_type,
-                active_parcels=active_pins,
-            )
+            if result.status == "success":
+                default_type = (
+                    config.data_types[0] if config.data_types else "tax_delinquent"
+                )
+                active_pins = {r.case_or_parcel_number for r in deduped}
+                deactivate_missing_records(
+                    source_county=f"{config.name}, {config.state}",
+                    record_type=default_type,
+                    active_parcels=active_pins,
+                )
+            else:
+                warning = (
+                    "Skipped deactivating missing records because the run was partial."
+                )
+                logger.warning("[%s] %s", config.name, warning)
+                result.warnings.append(warning)
 
     finished_at = datetime.now(timezone.utc).isoformat()
 

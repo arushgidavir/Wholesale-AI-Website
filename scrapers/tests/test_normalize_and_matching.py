@@ -1,6 +1,12 @@
 from __future__ import annotations
 
-from scrapers.matching import match_record_to_parcels
+from unittest.mock import patch
+
+from scrapers.matching import (
+    count_needs_owner,
+    generate_match_report,
+    match_record_to_parcels,
+)
 from scrapers.models import CountyConfig
 from scrapers.normalize import normalize_address, normalize_owner_name
 from scrapers.parcels.importer import map_parcel_row
@@ -70,6 +76,25 @@ def test_map_parcel_row_absentee_and_flags() -> None:
     assert mapped["assessed_value"] == 250000.0
 
 
+def test_map_parcel_row_allows_missing_owner() -> None:
+    cfg = CountyConfig(
+        name="Riverside",
+        state="CA",
+        fips_code="06065",
+        platform="csv_download",
+        base_url="https://example.com",
+    )
+    mapped = map_parcel_row(
+        {"APN": "111-222-333", "SITUS": "100 North Main Street"},
+        config=cfg,
+        field_map={"parcel_number": "APN", "situs_address": "SITUS"},
+        source_url="https://example.com/parcels.csv",
+    )
+    assert mapped is not None
+    assert mapped["owner_name"] is None
+    assert mapped["owner_name_normalized"] == ""
+
+
 def test_matching_priority_and_probate_estate() -> None:
     parcels = [
         {
@@ -134,3 +159,80 @@ def test_matching_priority_and_probate_estate() -> None:
     )
     assert len(m4) == 2
     assert all(m.status == "needs_review" for m in m4)
+
+
+def test_parcel_matching_normalizes_both_sides() -> None:
+    parcels = [{"id": "p-1", "parcel_number": "060-650-001"}]
+    matches = match_record_to_parcels(
+        {
+            "id": "r-1",
+            "case_or_parcel_number": "060650001",
+            "record_type": "tax_defaulted_power_to_sell",
+        },
+        parcels,
+    )
+    assert len(matches) == 1
+    assert matches[0].match_method == "parcel_number"
+
+
+def test_count_needs_owner_only_counts_addressed_leads() -> None:
+    leads = [
+        {"address": "1 MAIN ST", "owner_name": ""},
+        {"address": "2 MAIN ST", "owner_name": None},
+        {"address": "3 MAIN ST", "owner_name": "JANE DOE"},
+        {"address": "", "owner_name": ""},
+    ]
+    assert count_needs_owner(leads) == 2
+
+
+class _FakeResponse:
+    def __init__(self, data: list[dict[str, object]]) -> None:
+        self.data = data
+
+
+class _FakeQuery:
+    def __init__(self, data: list[dict[str, object]]) -> None:
+        self._data = data
+
+    def select(self, *args: object, **kwargs: object) -> "_FakeQuery":
+        return self
+
+    def order(self, *args: object, **kwargs: object) -> "_FakeQuery":
+        return self
+
+    def neq(self, *args: object, **kwargs: object) -> "_FakeQuery":
+        return self
+
+    def execute(self) -> _FakeResponse:
+        return _FakeResponse(self._data)
+
+
+class _FakeClient:
+    def table(self, name: str) -> _FakeQuery:
+        if name == "record_matches":
+            return _FakeQuery(
+                [
+                    {
+                        "id": "m-1",
+                        "distress_record_id": "r-1",
+                        "parcel_id": "p-1",
+                        "match_method": "parcel_number",
+                        "confidence": 0.98,
+                        "status": "auto",
+                    }
+                ]
+            )
+        return _FakeQuery(
+            [
+                {"address": "1 MAIN ST", "owner_name": ""},
+                {"address": "2 MAIN ST", "owner_name": None},
+            ]
+        )
+
+
+def test_match_report_includes_needs_owner_count() -> None:
+    with patch("scrapers.matching.get_supabase_client", return_value=_FakeClient()):
+        report = generate_match_report()
+
+    assert report["needs_owner"] == 2
+    assert report["total"] == 1

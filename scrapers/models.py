@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-LOCAL_FILE_PLATFORMS = frozenset({"local_csv"})
+LOCAL_FILE_PLATFORMS = frozenset({"local_csv", "pdf_list"})
 
 
 class CountyConfigError(ValueError):
@@ -74,6 +74,7 @@ class CountyConfig:
     active: bool = True
     robots_override: bool = False
     notes: str = ""
+    pdf_layout: dict[str, Any] = field(default_factory=dict)
     parcels: dict[str, Any] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict)
 
@@ -100,6 +101,7 @@ class CountyConfig:
             active=bool(data.get("active", True)),
             robots_override=bool(data.get("robots_override", False)),
             notes=str(data.get("notes", "")),
+            pdf_layout=dict(data.get("pdf_layout", {}) or {}),
             parcels=dict(data.get("parcels", {}) or {}),
             raw=data,
         )

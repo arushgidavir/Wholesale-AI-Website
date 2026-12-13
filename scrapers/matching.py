@@ -9,7 +9,11 @@ from rapidfuzz import fuzz
 
 from scrapers.db import get_supabase_client
 from scrapers.models import CountyConfig
-from scrapers.normalize import normalize_address, normalize_owner_name
+from scrapers.normalize import (
+    normalize_address,
+    normalize_owner_name,
+    normalize_parcel_number,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,17 +42,17 @@ def match_record_to_parcels(
 ) -> list[MatchCandidate]:
     """Match a single distress_record dict against a county's parcels in priority order."""
     rec_id = str(record["id"])
-    rec_parcel = str(record.get("case_or_parcel_number") or "").strip().lower()
+    rec_parcel = normalize_parcel_number(record.get("case_or_parcel_number"))
     rec_addr_norm = normalize_address(record.get("address")).normalized
     rec_type = str(record.get("record_type") or "").strip().lower()
     rec_owner = normalize_owner_name(record.get("owner_name"))
 
-    # 1. Exact parcel number within the county (confidence 0.98)
+    # 1. Exact normalized parcel number within the county (confidence 0.98)
     if rec_parcel:
         parcel_hits = [
             p
             for p in parcels
-            if str(p.get("parcel_number") or "").strip().lower() == rec_parcel
+            if normalize_parcel_number(p.get("parcel_number")) == rec_parcel
         ]
         if parcel_hits:
             if len(parcel_hits) == 1:
@@ -195,8 +199,18 @@ def match_county(config: CountyConfig, *, dry_run: bool = False) -> int:
     return len(all_matches)
 
 
+def count_needs_owner(leads: list[dict[str, Any]]) -> int:
+    """Count leads that have an address but no owner name."""
+    return sum(
+        1
+        for lead in leads
+        if str(lead.get("address") or "").strip()
+        and not str(lead.get("owner_name") or "").strip()
+    )
+
+
 def generate_match_report() -> dict[str, Any]:
-    """Return counts by method and status, plus the 20 lowest-confidence matches."""
+    """Return counts by method/status, leads needing owners, and lowest-confidence matches."""
     client = get_supabase_client()
     resp = (
         client.table("record_matches")
@@ -205,6 +219,15 @@ def generate_match_report() -> dict[str, Any]:
         .execute()
     )
     rows = resp.data or []
+
+    leads_resp = (
+        client.table("distress_records")
+        .select("address,owner_name")
+        .neq("address", "")
+        .execute()
+    )
+    needs_owner = count_needs_owner(leads_resp.data or [])
+
     by_method = Counter(r["match_method"] for r in rows)
     by_status = Counter(r["status"] for r in rows)
     lowest_20 = rows[:20]
@@ -212,5 +235,6 @@ def generate_match_report() -> dict[str, Any]:
         "total": len(rows),
         "by_method": dict(by_method),
         "by_status": dict(by_status),
+        "needs_owner": needs_owner,
         "lowest_20": lowest_20,
     }

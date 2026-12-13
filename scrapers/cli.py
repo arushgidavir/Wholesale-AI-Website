@@ -73,6 +73,7 @@ def cmd_match(county_name: str | None, *, report: bool = False, dry_run: bool = 
         print(f"Total matches: {rep['total']}")
         print(f"By method: {rep['by_method']}")
         print(f"By status: {rep['by_status']}")
+        print(f"Leads with address but no owner: {rep['needs_owner']}")
         print("Lowest 20 confidence matches:")
         for m in rep["lowest_20"]:
             print(

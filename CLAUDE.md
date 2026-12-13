@@ -29,10 +29,12 @@ Web platform for a real estate wholesaling business. It will eventually find dis
   - Routes `/`, `/login`, `/dashboard` implemented.
   - Initial `profiles` migration and `.env.local` configured.
 - **Scraper Framework (`/scrapers`)**: Foundation complete.
-  - Config-driven county YAML loader (`scrapers/counties/`), `BaseScraper`, platform registry, `csv_download` scraper, and stubs (`tyler_odyssey`, `pdf_list`, `custom`).
+  - Config-driven county YAML loader (`scrapers/counties/`), `BaseScraper`, platform registry, `csv_download` scraper, and stubs (`tyler_odyssey`, `custom`).
   - Pipeline (`fetch -> parse -> normalize -> dedupe -> upsert`) and Supabase migration for `distress_records` and `scrape_runs`.
   - CLI (`list`, `doctor`, `discover` via Brave Search API or `--urls`, `run --county`, `run --all-active`, `parcels import`, `match`) and unit tests.
-  - `local_csv` platform + streaming `local_csv` parcel importer for manually downloaded county CSVs in `scrapers/data/` (git-ignored).
-  - `base_url` is optional for `local_csv` and configs with a local `file_path`; invalid configs are skipped with a warning when listing/running all counties, while a targeted broken county fails with the file name and missing field.
+  - `local_csv` platform + streaming parcel importer for county CSVs in `scrapers/data/` (git-ignored).
+  - `pdf_list` platform using `pdfplumber` for tax-defaulted PDFs: local `file_path` or public `url`, repeated headers/page breaks/wrapped lines, per-page and stated-total validation, malformed-line reporting without PII, scanned-PDF `needs_manual_attention`, and `partial` runs that upsert valid rows without deactivating missing records.
+  - `base_url` is optional for `local_csv`, `pdf_list`, and configs with a local `file_path`; invalid configs are skipped with a warning when listing/running all counties, while a targeted broken county fails with the file name and missing field.
+  - `parcels.owner_name` is nullable for free feeds that omit owners. APN matching normalizes both sides, and `match --report` counts addressed leads with no owner.
   - `scrapers/.env` is loaded automatically at CLI startup (without overriding shell variables). `python -m scrapers doctor` checks env var presence by name only, Supabase connectivity, county configs, and gitignore rules without printing secrets.
   - `scrapers/counties/drafts/` is never loaded as real counties.
